@@ -98,11 +98,12 @@ STRONG = re.compile(
 )
 WEAK = re.compile(r"#(\d+)")
 
+PLACEHOLDERS = {123}
 
 def linked_issues(pr):
     text = f"{pr['title']}\n{pr.get('body') or ''}"
-    strong = {int(n) for n in STRONG.findall(text)}
-    weak = {int(n) for n in WEAK.findall(pr["title"])} - strong - {pr["number"]}
+    strong = {int(n) for n in STRONG.findall(text)} - PLACEHOLDERS
+    weak = {int(n) for n in WEAK.findall(pr["title"])} - strong - {pr["number"]} - PLACEHOLDERS
     return sorted(strong), sorted(weak)
 
 
