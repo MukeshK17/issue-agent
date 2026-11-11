@@ -58,11 +58,17 @@ for r in candidates:
         elif issue["created_at"] >= r["merged_at"]:
             rejected["issue created after the fix"] += 1
         else:
+            body = issue["body"] or ""
+            clean_body = body.split("### Environment")[0]  # drop the package-list noise
             tasks.append({
                 "pr": r["pr"],
                 "issue": n,
                 "issue_title": issue["title"],
-                "issue_body": issue["body"] or "",
+                "issue_body": clean_body,
+                "title_is_fix": r["title"].lower().startswith(("fix", "bug")),
+                "mentions_fix_location": any(
+                    p in clean_body or Path(p).name in clean_body for p in r["source_files"]
+                ),
                 "labels": [l["name"] for l in issue["labels"]],
                 "issue_created_at": issue["created_at"],
                 "pr_title": r["title"],
@@ -78,3 +84,5 @@ for r in candidates:
 print("tasks kept:", len(tasks))
 print("rejected:", dict(rejected))
 print("label counts:", Counter(l for t in tasks for l in t["labels"]).most_common(10))
+print("title_is_fix:", sum(t["title_is_fix"] for t in tasks))
+print("mentions_fix_location:", sum(t["mentions_fix_location"] for t in tasks))
