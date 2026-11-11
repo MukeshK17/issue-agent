@@ -7,7 +7,6 @@ Run from the repo root:  python3 dataset/fetch_prs.py
 import json
 import os
 import re
-import sys
 from pathlib import Path
 
 import requests
@@ -16,7 +15,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 OWNER, REPO = "marimo-team", "marimo"
-MAX_PRS = int(os.environ.get("MAX_PRS", 300))   # how many merged non-bot PRs to examine
+MAX_PRS = int(os.environ.get("MAX_PRS", "300"))   # how many merged non-bot PRs to examine
 MAX_FILES = 5                                   # task 8 filter: small fixes only
 DATA = Path("data")
 FILES_DIR = DATA / "pr_files"
@@ -94,7 +93,7 @@ def is_python_source(path):
 STRONG = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*"
     r"(?:https://github\.com/[\w.-]+/[\w.-]+/issues/|[\w.-]+/[\w.-]+#|#)(\d+)",
-    re.I,
+    re.IGNORECASE,
 )
 WEAK = re.compile(r"#(\d+)")
 

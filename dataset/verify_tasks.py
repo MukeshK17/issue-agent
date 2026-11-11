@@ -1,11 +1,6 @@
 """Check which candidate tasks are runnable: the PR's tests must FAIL on the commit
 before the fix and PASS on the fixed commit (fail-to-pass).
 
-Run from the repo root (issue-agent/), never from inside data/marimo:
-    python3 dataset/verify_tasks.py --limit 3     # try a few first
-    python3 dataset/verify_tasks.py               # the 'clean' pool (fix title, file not named)
-    python3 dataset/verify_tasks.py --all         # every candidate task
-Results are saved after each task, so you can stop and resume.
 """
 import argparse
 import json
@@ -26,7 +21,7 @@ ENV = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
 
 
 def sh(cmd, **kw):
-    return subprocess.run(cmd, cwd=MARIMO, env=ENV, capture_output=True, text=True, **kw)
+    return subprocess.run(cmd, check=False, cwd=MARIMO, env=ENV, capture_output=True, text=True, **kw)
 
 
 def git(*args):
