@@ -1,0 +1,1637 @@
+[
+ {
+  "pr": 11792,
+  "issue": 11787,
+  "issue_title": "Class type parameters (PEP 695) used in bases or class body are treated as cell refs",
+  "issue_body": "### Describe the bug\n\nOn Python 3.12+, when a generic class's type parameter appears in the class bases, keywords or class body, it is counted as a reference of the cell. Type parameters on functions and type aliases are handled correctly. So are class type parameters that are used only inside methods.\n\nAs a result, the cell gets a false dependency on any other cell that defines a variable with the same name. This can cause a cycle error.\n\n### Code to reproduce\n\n```python\nimport marimo\n\napp = marimo.App()\n\n\n@app.cell\ndef _():\n    class Box[T]:\n        item: T\n    return (Box,)\n\n\n@app.cell\ndef _(Box):\n    T = Box[int]\n    T\n    return (T,)\n\n\nif __name__ == \"__main__\":\n    app.run()\n```\n\n`python notebook.py` raises `marimo._ast.errors.CycleError: This app can't be run because it has cycles.` The first cell should not depend on `T`.\n\nSmaller repro:\n\n```python\nfrom marimo._ast.compiler import compile_cell\ncompile_cell(\"class A[T](Base[T]): pass\", cell_id=\"0\").refs  # {'Base', 'T'}\n```\n\n### Expected\n\n`T` is scoped to the class and is not a ref. This is already how `def f[T](x: T)` and `type Alias[T] = list[T]` work.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-11-09T20:34:35Z",
+  "pr_title": "fix(ast): don't treat class type parameters as refs in bases and body",
+  "merged_at": "2026-11-10T17:15:29Z",
+  "base_sha": "c41cf8f78448f6e0e529a88c4284f40c4c12b585",
+  "merge_commit_sha": "142b91fcda90ff89181bee7248a9d23daa602541",
+  "test_files": [
+   "tests/_ast/test_toplevel.py",
+   "tests/_ast/test_visitor.py"
+  ],
+  "source_files": [
+   "marimo/_ast/visitor.py"
+  ],
+  "fail_to_pass": [
+   "tests._ast.test_toplevel.TestTopLevelClasses::test_class_generic_type_parameter_in_body_and_bases[class Box[T](list[T]): ...]",
+   "tests._ast.test_toplevel.TestTopLevelClasses::test_class_generic_type_parameter_in_body_and_bases[class Box[T]:\\n    item: T]",
+   "tests._ast.test_visitor::test_type_var_generic_class_bases_and_body[class A[**P](Base[P]): pass-refs3]",
+   "tests._ast.test_visitor::test_type_var_generic_class_bases_and_body[class A[*Ts](Base[*Ts]): pass-refs2]",
+   "tests._ast.test_visitor::test_type_var_generic_class_bases_and_body[class A[T](Base[T]): pass-refs0]",
+   "tests._ast.test_visitor::test_type_var_generic_class_bases_and_body[class A[T](metaclass=Meta[T]): pass-refs1]",
+   "tests._ast.test_visitor::test_type_var_generic_class_bases_and_body[class A[T]:\\n    item: list[T]-refs4]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9276,
+  "issue": 9274,
+  "issue_title": "Walrus operator + list comprehensions mean names get mangled twice",
+  "issue_body": "### Describe the bug\n\nI believe this was introduced by https://github.com/marimo-team/marimo/pull/8762.\n\nHere's a minimal example:\n\n```python\nimport marimo\n\n__generated_with = \"0.18.3\"\napp = marimo.App(width=\"medium\")\n\n\n@app.cell\ndef _():\n    import marimo as mo\n    return (mo,)\n\n@app.cell\ndef _(mo):\n    items = {\"a\": {\"x\": 1, \"y\": 2}, \"b\": {\"x\": 3, \"y\": 4}}\n    for _key, _values in items.items():\n        if _matches := {k for k, v in _values.items() if v > 1}:\n            pass\n    mo.md(f\"Done\")\n    return\n\n\nif __name__ == \"__main__\":\n    app.run()\n```\n\noutput:\n\n```\nTraceback (most recent call last):\n  Cell \nmarimo:///path/to/issue.py#cell=cell-1\n\n, line 3, in <module>\n    if _matches := {k for k, v in _values.items() if v > 1}:\n                                  ^^^^^^^\nNameError: name '_cell_MJUe_cell_MJUe_values' is not defined\n```\nName is getting mangled twice.\n0.22.0 seems to be the first bad version. Prior to that, the above code runs fine. Appears to be a problem with the interaction between the walrus operator and the list comprehension.\n\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-20T12:57:00Z",
+  "pr_title": "fix: avoid double-mangling names inside walrus comprehension",
+  "merged_at": "2026-04-20T18:16:22Z",
+  "base_sha": "d21f51ce7efcce508efe0617cb05d5e87ce05e35",
+  "merge_commit_sha": "c209752764bc50a0d22a55e2927d914b4ab9bb72",
+  "test_files": [
+   "tests/_ast/test_visitor.py"
+  ],
+  "source_files": [
+   "marimo/_ast/visitor.py"
+  ],
+  "fail_to_pass": [
+   "tests._ast.test_visitor::test_walrus_does_not_double_mangle_across_nested_scopes[dictcomp]",
+   "tests._ast.test_visitor::test_walrus_does_not_double_mangle_across_nested_scopes[genexp]",
+   "tests._ast.test_visitor::test_walrus_does_not_double_mangle_across_nested_scopes[lambda]",
+   "tests._ast.test_visitor::test_walrus_does_not_double_mangle_across_nested_scopes[listcomp]",
+   "tests._ast.test_visitor::test_walrus_with_comp_value_does_not_double_mangle"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11782,
+  "issue": 11474,
+  "issue_title": "marimo check glob patterns skip root-level files and cross directory boundaries",
+  "issue_body": "### Describe the bug\n\nQuoted file patterns passed to `marimo check` do not respect directory boundaries:\n\n- `**/*.py` omits Python files directly inside the starting directory.\n- `*.py` also includes files from nested subdirectories.\n\nBoth synchronous and asynchronous file-pattern expansion use `fnmatch` on the entire path. In that use, `*` can consume directory separators, and `**/` does not match zero directory levels. Regression tests through `run_check()` confirm this reaches the lint command.\n\n### Code to reproduce\n\n```python\nimport asyncio\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nfrom marimo._utils.files import async_expand_file_patterns\n\nasync def collect(root: Path, pattern: str) -> list[str]:\n    return sorted(\n        path.relative_to(root).as_posix()\n        async for path in async_expand_file_patterns((str(root / pattern),))\n    )\n\nwith TemporaryDirectory() as directory:\n    root = Path(directory)\n    (root / \"top.py\").touch()\n    (root / \"sub\").mkdir()\n    (root / \"sub\" / \"nested.py\").touch()\n    for pattern in [\"*.py\", \"**/*.py\"]:\n        print(pattern, asyncio.run(collect(root, pattern)))\n```\n\nActual:\n\n```text\n*.py ['sub/nested.py', 'top.py']\n**/*.py ['sub/nested.py']\n```\n\nExpected:\n\n```text\n*.py ['top.py']\n**/*.py ['sub/nested.py', 'top.py']\n```\n\n### Proposed scope\n\nMatch individual path components, with `**` matching zero or more components. Keep the existing traversal, exclusion of hidden directories, deduplication, and asynchronous streaming behavior. The proposed implementation works on Python 3.11 without adding a dependency.\n\nPrepared patch: https://github.com/j341nono/marimo/commit/2e003cba7\n\n### Validation\n\nBefore the fix, 12 of the new cases fail. With the fix, the file-pattern and lint entry-point test modules report **42 passed**. Coverage includes relative/absolute paths, zero and multiple directory levels, `?`, hidden-directory exclusion, deduplication, and `run_check()` behavior.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-10-26T15:12:00Z",
+  "pr_title": "fix(check): keep glob wildcards within one path component",
+  "merged_at": "2026-11-10T21:35:30Z",
+  "base_sha": "d0495d66839b13d34624a8a4dac16f23637cbb4e",
+  "merge_commit_sha": "3ca396dc83df323753aeb3bf71fe8ab68c048db3",
+  "test_files": [
+   "tests/_lint/test_run_check.py"
+  ],
+  "source_files": [
+   "marimo/_utils/files.py"
+  ],
+  "fail_to_pass": [
+   "tests._lint.test_run_check.TestRunCheck::test_run_check_glob_respects_directory_boundaries[**/*.py-expected2]",
+   "tests._lint.test_run_check.TestRunCheck::test_run_check_glob_respects_directory_boundaries[*.py-expected0]",
+   "tests._lint.test_run_check.TestRunCheck::test_run_check_glob_respects_directory_boundaries[sub/**/*.py-expected3]",
+   "tests._lint.test_run_check.TestRunCheck::test_run_check_glob_respects_directory_boundaries[sub/*.py-expected1]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9626,
+  "issue": 9613,
+  "issue_title": "marimo edit --watch messes with merge conflict markers",
+  "issue_body": "### Describe the bug\n\nWhen cherry-picking commits, or `git stash pop`ing, sometimes merge conflicts occur.\n\nIf a notebook is open using `marimo edit --watch` during that time, it parses the git conflict markers as `app._unparsable_cell`. This gets in the way of resolving the conflicts using conflict resolution tools like `git-mediate`\n\nSuggestion: Avoid updating the notebook if the file contains conflict markers, recognizable by `<<<<<<<` at the beginning of a line.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-05-19T22:23:39Z",
+  "pr_title": "fix(watch): skip reload when notebook has git conflict markers",
+  "merged_at": "2026-05-21T18:24:48Z",
+  "base_sha": "edbb52649480b2a441d322301415907ea792e207",
+  "merge_commit_sha": "e619247f7b3ffc0fed95e834a4570d490cda55b1",
+  "test_files": [
+   "tests/_session/test_file_change_handler.py"
+  ],
+  "source_files": [
+   "marimo/_session/file_change_handler.py",
+   "marimo/_session/notebook/file_manager.py"
+  ],
+  "fail_to_pass": [
+   "tests._session.test_file_change_handler::test_file_change_coordinator_skips_conflict_markers"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9695,
+  "issue": 9693,
+  "issue_title": "Decorated functions made into cells keep the function name",
+  "issue_body": "### Describe the bug\n\nIf I have a function that uses a variable defined in another cell in its body, the function definition (`@app.function`) will be converted into a cell (`@app.cell`). Normally, this will be a cell without a name (`def _(): ...`), but if the original function is decorated, the new cell will inherit the original name of the function.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-05-26T19:50:04Z",
+  "pr_title": "fix: preseve top level names for name thrashing",
+  "merged_at": "2026-05-27T03:02:39Z",
+  "base_sha": "cb1f41be1bc9b97e36d938622e48aa89c5c9a43a",
+  "merge_commit_sha": "b9de1f2cfe75cef627b815e5772f21537ed13056",
+  "test_files": [
+   "tests/_ast/test_codegen.py"
+  ],
+  "source_files": [
+   "marimo/_ast/codegen.py"
+  ],
+  "fail_to_pass": [
+   "tests._ast.test_codegen.TestTopLevelSerialization::test_demoted_class_cell_name_anonymized",
+   "tests._ast.test_codegen.TestTopLevelSerialization::test_demoted_function_cell_name_anonymized"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10866,
+  "issue": 10867,
+  "issue_title": "Boolean column summary counts nulls as False and hides the chart when a count is zero",
+  "issue_body": "### Describe the bug\n\nColumn summaries for boolean columns report wrong counts and can render a blank chart.\n\n**Nulls are counted as `False`.** `NarwhalsTableManager` computes the false count as `len - sum(col)`. Null values are not `True`, so they land in the false bucket. A column with 50 `True`, 40 `False`, and 10 `None` reports `True: 50, False: 50, Null: 10`. This affects polars, pandas (nullable `boolean` dtype), pyarrow, and duckdb.\n\n**A zero count hides the chart.** The frontend falls back to the legacy boolean spec when `stats.true` or `stats.false` is falsy. Zero is falsy. The legacy spec aggregates over the raw chart data, which the backend only sends when bin aggregation fails. In the normal path that data is empty, so a boolean column with no `False` values (or no `True` values) shows no chart.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-16T02:47:57Z",
+  "pr_title": "fix: boolean column stats counted nulls as False, displaying incorrect totals",
+  "merged_at": "2026-09-16T02:49:38Z",
+  "base_sha": "7322384e20b995ec2194dbe1b762350978ca3e0e",
+  "merge_commit_sha": "fe5d9e65b39c34a80fff25d79278b50e9cc62472",
+  "test_files": [
+   "tests/_plugins/ui/_impl/tables/test_narwhals.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/tables/narwhals_table.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.tables.test_narwhals.TestNarwhalsTableManagerFactory::test_bool_stats_exclude_nulls"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10830,
+  "issue": 10365,
+  "issue_title": "Terminal - Typed characters overwrite the prompt at the start of the line",
+  "issue_body": "### Describe the bug\n\nI am running a marimo server with `marimo edit` command on a VM and connect remotely to the instance via browser. On a new kernel, once I open the marimo terminal, the letters of the prompt (the user@server part) and the letters I type are tangled. This happens frequently, say 60% of the times. When I tried it on my local `marimo edit` server, I could not reproduce it. Hence I assume that it has something to do with the server being remote.\n\nI am attaching two different screenshots of the mentioned bug.\n\nI am unfortunately not able to work on the matter myself, but am happy to help otherwise (reproducing, testing etc.)\n\n<img width=\"1276\" height=\"418\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/77c869a0-d856-40de-82f4-71219028a39e\" />\n\n<img width=\"684\" height=\"219\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/ce8d345d-2788-4a27-a0ec-c18ecf15eaab\" />\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-28T16:27:17Z",
+  "pr_title": "fix: initialize terminal dimensions before shell startup",
+  "merged_at": "2026-09-14T15:27:25Z",
+  "base_sha": "1793fe560831387febc83979461baf2be71a93d8",
+  "merge_commit_sha": "8521d669c5971b9d91bac0a79fb0a478c7dbf43a",
+  "test_files": [
+   "tests/_server/api/endpoints/test_terminal.py"
+  ],
+  "source_files": [
+   "marimo/_server/api/endpoints/terminal.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.api.endpoints.test_terminal::test_resize_pty_failure_logging[False]",
+   "tests._server.api.endpoints.test_terminal::test_resize_pty_failure_logging[True]",
+   "tests._server.api.endpoints.test_terminal::test_resize_pty_logging[False]",
+   "tests._server.api.endpoints.test_terminal::test_resize_pty_logging[True]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_initial_size[&rows=0&cols=140-expected_size2]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_initial_size[&rows=30&cols=-1-expected_size3]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_initial_size[&rows=30&cols=140-expected_size0]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_initial_size[&rows=30&cols=65536-expected_size5]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_initial_size[&rows=invalid&cols=140-expected_size4]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_initial_size[-expected_size1]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_long_prompt[10]",
+   "tests._server.api.endpoints.test_terminal::test_terminal_ws_long_prompt[30]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10788,
+  "issue": 10786,
+  "issue_title": "Marimo outputs dict with numpy-keys sorted, not in insertion-order",
+  "issue_body": "### Describe the bug\n\nIn Python since 3.7 dicts are ordered. \n\nI noticed, that marimo treats dicts different in some cases: for a dict with integer keys, the order is preserved, but for the same dict with integers wrapped as numpy-integers, the dictionary gets sorted in the output.\n\n```\nmy_int_dict_with_relevant_order = {\n    42: \"First\",\n    1: \"Second\",\n    128: \"Third\",\n    2: \"Fourth\",\n}\n\nmy_numpy_dict_with_relevant_order = {\n    np.int64(42): \"First\",\n    np.int64(1): \"Second\",\n    np.int64(128): \"Third\",\n    np.int64(2): \"Fourth\",\n}\n\nmy_int_dict_with_relevant_order, my_numpy_dict_with_relevant_order\n```\n\n<img width=\"262\" height=\"302\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/5d5089b4-f57b-48fb-bacc-bcc08f686554\" />\n\nnote the `np.int64(.)`around the dict's keys as single difference.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-10T13:52:41Z",
+  "pr_title": "fix: preserve insertion order for NumPy integer dictionary keys",
+  "merged_at": "2026-09-10T15:41:27Z",
+  "base_sha": "0336d5cfdf1633b01962e451c4ce0493ed90d372",
+  "merge_commit_sha": "982d8cd91226548b9b4dc92fbb2fb3cf27a3162e",
+  "test_files": [
+   "tests/_output/formatters/test_structures.py"
+  ],
+  "source_files": [
+   "marimo/_output/formatters/structures.py"
+  ],
+  "fail_to_pass": [
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[int16]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[int32]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[int64]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[uint16]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[uint32]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[uint64]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_key_order[uint8]",
+   "tests._output.formatters.test_structures::test_format_structure_dict_numpy_integer_keys_do_not_collide"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9754,
+  "issue": 9744,
+  "issue_title": "\ud83d\udc1b Bug \u2753: Variable name collision for SQL cells using same table name in different schemas",
+  "issue_body": "\n### Discussed in https://github.com/marimo-team/marimo/discussions/9734\n\n<div type='discussions-op-text'>\n\n<sup>Originally posted by **EED85** May 31, 2026</sup>\n### Description\r\n\r\nWhen using multiple SQL cells in marimo with DuckDB, creating tables with the same name in different schemas leads to a variable redefinition error.\r\n\r\nAlthough the tables are fully qualified and valid in DuckDB, marimo raises an error due to internal variable name collisions.\r\n\r\n---\r\n\r\n### Minimal Reproducible Example\r\n\r\n```sql\r\n-- Cell 1\r\nCREATE TABLE finance.datalake.xx (id INT);\r\n```\r\n\r\n```sql\r\n-- Cell 2\r\nCREATE TABLE finance.information_layer.xx (id INT);\r\n```\r\n\r\n### ERROR\r\n\r\n```\r\nThis cell wasn't run because it has errors\r\nThis cell redefines variables from other cells.\r\n\r\n'xx' was also defined by:\r\n\r\ndl\r\nFix: Wrap in a function\r\nWhy can't I redefine variables?\r\n```\r\n\r\n### Expected Behavior\r\nSince the tables are created in different schemas, both statements should execute without conflict:\r\n\r\n\r\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-06-01T16:31:32Z",
+  "pr_title": "fix sql defs lookup",
+  "merged_at": "2026-06-02T13:07:54Z",
+  "base_sha": "2a9bf11728924dc3d13b866108f4d587bf32b40b",
+  "merge_commit_sha": "7745bbf85bca0333726d9d372b0a65dfb8ecb065",
+  "test_files": [
+   "tests/_lint/test_validate_graph.py",
+   "tests/_runtime/test_dataflow.py"
+  ],
+  "source_files": [
+   "marimo/_lint/validate_graph.py",
+   "marimo/_runtime/dataflow/definitions.py",
+   "marimo/_runtime/dataflow/graph.py"
+  ],
+  "fail_to_pass": [
+   "tests._lint.test_validate_graph::test_sql_multiple_definition_errors_use_qualified_names",
+   "tests._runtime.test_dataflow.TestSQL::test_qualified_sql_table_in_defining_cells",
+   "tests._runtime.test_dataflow.TestSQL::test_redefine_sql_table_same_name_diff_catalog",
+   "tests._runtime.test_dataflow.TestSQL::test_redefine_sql_table_same_name_diff_schema"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9239,
+  "issue": 9227,
+  "issue_title": "Queued code-mode autosave can overwrite newer content after rename + foreground save",
+  "issue_body": "### Describe the bug\n\nOn current `main`, a queued code-mode autosave can overwrite newer notebook content after a rename followed by a foreground save.\n\nI validated this against `main` at `30cf0a59566016c76383f11741211ffb660db2fc`.\n\nThe underlying problem appears to be:\n- `_maybe_autosave()` queues only `cells_snapshot`\n- the queued work does not capture filename, revision, or generation\n- `save_from_cells()` writes to whatever `self._filename` is when the queued work eventually runs\n- `rename()` / foreground `save()` do not invalidate or supersede already-queued autosaves\n\nThat means an older queued autosave snapshot can land after rename + newer save and revert the renamed notebook to stale content.\n\n### Minimal validation\n\nI added this repo-native regression test and it fails on current `main`:\n\n```bash\nuv run --group test pytest tests/_session/extensions/test_notification_listener_autosave.py -k stale_autosave_does_not_clobber_newer_rename_and_save -q\n```\n\nTest:\n- `tests/_session/extensions/test_notification_listener_autosave.py::TestAutosaveOrdering::test_stale_autosave_does_not_clobber_newer_rename_and_save`\n\nObserved result: the renamed notebook ends with the older `old = 1` content and loses the newer `new = 2` save.\n\n### Why this seems in-scope\n\nThis looks like a real data-loss / cell-revert bug, not intended behavior:\n- it conflicts with marimo's reproducible / git-friendly notebook model\n- it affects runtime/save semantics\n- it creates a user-visible revert of newer work\n\n### Related issues / nearby context\n\n- maybe-related broader symptom tracker: `#8273`\n- adjacent save/autosave issue: `#5801`\n- introducing PR: `#9191`\n\n### Will you submit a PR?\n\n- [ ] Yes\n\nI think this probably needs maintainer guidance first, because there are a few plausible fix designs (filename capture, generation tokens, autosave invalidation on rename/save, etc.).\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-04-16T16:42:05Z",
+  "pr_title": "fix: drop stale autosaves after newer foreground writes",
+  "merged_at": "2026-04-17T13:31:10Z",
+  "base_sha": "688afd5278208b894c7714fdb3ad67563f0dd28a",
+  "merge_commit_sha": "4091e040284df4582d8623b4d503ab349586c678",
+  "test_files": [
+   "tests/_session/extensions/test_notification_listener_autosave.py"
+  ],
+  "source_files": [
+   "marimo/_session/extensions/extensions.py",
+   "marimo/_session/notebook/file_manager.py"
+  ],
+  "fail_to_pass": [
+   "tests._session.extensions.test_notification_listener_autosave.TestAutosaveOrdering::test_stale_autosave_does_not_clobber_newer_rename_and_save"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9813,
+  "issue": 9786,
+  "issue_title": "DeepSeek thinking mode (reasoning_content) not working with custom providers",
+  "issue_body": "## Description\n\nWhen configuring DeepSeek as a custom provider in marimo, the thinking mode (`reasoning_content`) fails with a 400 error on multi-turn conversations. The error message is:\n\n```\nThe `reasoning_content` in the thinking mode must be passed back to the API.\n```\n\n## Root Cause\n\nIn `marimo/_server/ai/config.py`, `AnyProviderConfig.for_model()` resolves custom provider names. When the custom provider name (e.g., `deepseek_official`) doesn't match any provider in pydantic-ai's `infer_provider_class()`, marimo falls back to a generic OpenAI-compatible provider via `for_openai_compatible()` or `for_openai()`. This generic provider doesn't set `openai_chat_thinking_field='reasoning_content'`, so pydantic-ai never extracts thinking tokens from DeepSeek API responses, and never passes them back in subsequent message history \u2014 triggering the 400 error from DeepSeek.\n\n## Why This Matters\n\nDeepSeek V4 models (deepseek-v4-flash, deepseek-v4-pro) **always** return `reasoning_content` in responses, even without an explicit `reasoning_effort` parameter. Any multi-turn conversation with these models will break on the second request unless `reasoning_content` is properly round-tripped.\n\npydantic-ai already has full support via its native `DeepSeekProvider` (sets `openai_chat_thinking_field='reasoning_content'` and `openai_chat_send_back_thinking_parts='field'`). The issue is purely in marimo's custom provider \u2192 pydantic-ai provider resolution.\n\n## Workaround\n\nRename the custom provider to `deepseek` (the exact name pydantic-ai recognizes):\n\n```toml\n# Before (broken)\n[ai]\nchat_model = \"deepseek_official/deepseek-v4-flash\"\n\n[ai.custom_providers.deepseek_official]\napi_key = \"sk-...\"\nbase_url = \"https://api.deepseek.com\"\n\n# After (works)\n[ai]\nchat_model = \"deepseek/deepseek-v4-flash\"\n\n[ai.custom_providers.deepseek]\napi_key = \"sk-...\"\nbase_url = \"https://api.deepseek.com\"\n```\n\n## Suggested Fix\n\n1. **Auto-detect known API base URLs**: If `base_url` starts with `https://api.deepseek.com`, automatically configure `openai_chat_thinking_field='reasoning_content'` (similar for Moonshot, etc.)\n2. **Allow custom providers to specify the thinking field** in the config:\n   ```toml\n   [ai.custom_providers.my_deepseek]\n   api_key = \"sk-...\"\n   base_url = \"https://api.deepseek.com\"\n   thinking_field = \"reasoning_content\"  # NEW\n   ```\n3. **Fall back to pydantic-ai's provider detection** even for custom providers \u2014 if `base_url` matches a known provider, use that provider's profile\n\n## Versions\n\n- marimo: 0.23.8\n- pydantic-ai: 1.105.0\n- DeepSeek model: deepseek-v4-flash, deepseek-v4-pro",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-06-04T18:01:52Z",
+  "pr_title": "fix(ai): infer provider profile from base_url for custom providers",
+  "merged_at": "2026-06-08T17:35:22Z",
+  "base_sha": "82043d195c35a2a504e98fdf036602c9a21eb66b",
+  "merge_commit_sha": "76a0d3c88f7f98583221831e4cb3c2429def4d8b",
+  "test_files": [
+   "tests/_server/ai/test_providers.py"
+  ],
+  "source_files": [
+   "marimo/_server/ai/providers.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.ai.test_providers::test_anyprovider_for_model[anthropic]",
+   "tests._server.ai.test_providers::test_anyprovider_for_model[bedrock]",
+   "tests._server.ai.test_providers::test_anyprovider_for_model[google]",
+   "tests._server.ai.test_providers::test_anyprovider_for_model[openai]",
+   "tests._server.ai.test_providers::test_anyprovider_for_model[openrouter]",
+   "tests._server.ai.test_providers::test_azure_openai_provider",
+   "tests._server.ai.test_providers::test_completion_does_not_pass_redundant_instructions",
+   "tests._server.ai.test_providers::test_custom_provider_agent_omits_max_tokens_when_none",
+   "tests._server.ai.test_providers::test_custom_provider_agent_passes_explicit_max_tokens",
+   "tests._server.ai.test_providers::test_custom_provider_inherits_profile_from_base_url",
+   "tests._server.ai.test_providers::test_custom_provider_known_name_not_overridden_by_base_url",
+   "tests._server.ai.test_providers::test_custom_provider_unknown_base_url_stays_generic",
+   "tests._server.ai.test_providers::test_get_completion_provider[openai]",
+   "tests._server.ai.test_providers::test_get_completion_provider[openrouter]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[deepseek]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[deepseek_v1]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[moonshot]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[no_base_url]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[openai_host]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[openrouter]",
+   "tests._server.ai.test_providers::test_infer_provider_name_from_base_url[unknown_host]",
+   "tests._server.ai.test_providers::test_normalize_base_url[empty]",
+   "tests._server.ai.test_providers::test_normalize_base_url[http_trailing]",
+   "tests._server.ai.test_providers::test_normalize_base_url[https]",
+   "tests._server.ai.test_providers::test_normalize_base_url[none]",
+   "tests._server.ai.test_providers::test_normalize_base_url[path_before_v1]",
+   "tests._server.ai.test_providers::test_normalize_base_url[path_without_v1]",
+   "tests._server.ai.test_providers::test_normalize_base_url[strip_v1]",
+   "tests._server.ai.test_providers::test_normalize_base_url[uppercase_v1_suffix]",
+   "tests._server.ai.test_providers::test_normalize_base_url[v1beta_not_stripped]",
+   "tests._server.ai.test_providers::test_normalize_base_url[whitespace_and_case]",
+   "tests._server.ai.test_providers::test_openai_chat_omits_max_tokens_when_none",
+   "tests._server.ai.test_providers::test_openai_chat_passes_explicit_max_tokens",
+   "tests._server.ai.test_providers::test_openai_default_thinking[azure_gpt5]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[azure_o1_mini]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_gpt4_no_thinking]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_gpt4o_no_thinking]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_gpt5]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_gpt5_litellm_proxy]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_o1_custom_base_url]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_o1_mini]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_o1_preview_official_url]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_o3]",
+   "tests._server.ai.test_providers::test_openai_default_thinking[openai_o3_mini]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10573,
+  "issue": 10574,
+  "issue_title": "MCP servers' tools don't expose the tool's real parameters",
+  "issue_body": "### Describe the bug\n\nCustom MCP servers' tools are exposed to the model with a generic, useless JSON schema regardless of the tool's real parameters\n\n**I submitted a short PR for the fix here** https://github.com/marimo-team/marimo/pull/10573\n\nReal MCP tool schema (what SHOULD be sent to the model):\n```json\n  {\n    \"type\": \"object\",\n    \"properties\": {\n      \"query\": {\"type\": \"string\", \"description\": \"The search query\"},\n      \"max_results\": {\"type\": \"integer\", \"description\": \"Max results to return\"}\n    },\n    \"required\": [\"query\"]\n  }\n```\n\nSchema actually sent to the model:\n```json\n{\n    \"additionalProperties\": true,\n    \"properties\": {\n      \"_tool_name\": {\"default\": \"search_docs\", \"type\": \"string\"}\n    },\n    \"type\": \"object\"\n  }\n```\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-08-17T13:32:56Z",
+  "pr_title": "fix(ai): pass real JSON schema through for MCP/backend tools",
+  "merged_at": "2026-08-18T14:27:19Z",
+  "base_sha": "c583cd8a31c90fbeb3a6dd6214280c53227c5d54",
+  "merge_commit_sha": "91317597a1562101a1f97497cf8051d53fc02f04",
+  "test_files": [
+   "tests/_ai/test_pydantic_utils.py"
+  ],
+  "source_files": [
+   "marimo/_ai/_pydantic_ai_utils.py"
+  ],
+  "fail_to_pass": [
+   "tests._ai.test_pydantic_utils.TestFormToolsets::test_form_toolsets_preserves_tool_schema"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10227,
+  "issue": 10192,
+  "issue_title": "`@mo.cache` fails with dataclass using a type alias type",
+  "issue_body": "### Describe the bug\n\nI get an `AttributeError: 'Name' object has no attribute 'startswith'` when using `@mo.cache` on a function that creates a dataclass which has a field with a TypeAliasType type.\n\nSee example code below.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-15T21:42:45Z",
+  "pr_title": "fix(ast): handle PEP 695 TypeAlias in DeprivateVisitor",
+  "merged_at": "2026-07-21T22:15:50Z",
+  "base_sha": "9b79b740d283d626058494d263e1c7e8c7ca1ebf",
+  "merge_commit_sha": "c55f69b43d0ada2a53652bc49f13dbcd7551f958",
+  "test_files": [
+   "tests/_ast/test_transformers.py",
+   "tests/_save/test_cache.py"
+  ],
+  "source_files": [
+   "marimo/_ast/transformers.py",
+   "marimo/_save/hash.py"
+  ],
+  "fail_to_pass": [
+   "tests._ast.test_transformers::test_deprivate_visitor_mangled_type_alias",
+   "tests._ast.test_transformers::test_deprivate_visitor_type_alias",
+   "tests._save.test_cache.TestAsyncCacheDecorator::test_cache_dataclass_with_type_alias[k]",
+   "tests._save.test_cache.TestAsyncCacheDecorator::test_cache_dataclass_with_type_alias[lazy_kernel]",
+   "tests._save.test_cache.TestAsyncCacheDecorator::test_cache_dataclass_with_type_alias[strict_kernel]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9314,
+  "issue": 3739,
+  "issue_title": "Redirection issue on Marimo app deployed behind the proxy",
+  "issue_body": "### Describe the bug\n\nI have deployed a Marimo app on Google Cloud Run behind an Nginx proxy. The app runs on port 8081 inside the Docker image.\n\nWhen I visit the app at https://my-marimo-app.europe-west4.run.app, I get redirected to https://localhost:8081/auth/login?next=https%3A%2F%2Flocalhost%3A8081%2F.\n\nHowever, if I visit the login page directly at https://my-marimo-app.europe-west4.run.app/auth/login, the app works as expected.\n\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2025-02-10T09:14:55Z",
+  "pr_title": "fix: emit relative Location on login redirect",
+  "merged_at": "2026-04-22T21:17:30Z",
+  "base_sha": "8a1f565da405966871e14ab758fcd6b0a4681b34",
+  "merge_commit_sha": "cbe9666f467db2451d45845615d2d6a3f98ec931",
+  "test_files": [
+   "tests/_server/api/endpoints/test_assets.py",
+   "tests/_server/api/endpoints/test_requires_decorator.py"
+  ],
+  "source_files": [
+   "marimo/_server/api/endpoints/assets.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.api.endpoints.test_assets::test_index_unauthenticated_redirect_is_relative",
+   "tests._server.api.endpoints.test_assets::test_index_unauthenticated_redirect_preserves_next"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 9643,
+  "issue": 9080,
+  "issue_title": "Don't require PyArrow for SQL cells",
+  "issue_body": "### Description\n\nAt the moment, PyArrow seems to be required for SQL cells unless the output type in pandas.\nThis is a larger dependency, which I feel could be avoided. Not needing it would help marimo run in more memory constrained environments.\n\nWhen the output type is native, PyArrow is required only to display the result to the UI, not actually compute the result. I believe this should be possible without PyArrow\n\nWhen the output type is Auto (and chooses Polars), Polars, or Lazy Polars, the result in converted to Polars via PyArrow regardless of whether it is shown. This can be done without going via PyArrow.\n\n\n### Suggested solution\n\nIn the Polars path, rather than doing `relation.pl()` (where relation is a DuckDB Relation), do `pl.DataFrame(relation)`. This uses the [Arrow PyCapsule interface](https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html), and importantly, does not require PyArrow.\n\nIn the native path, the full traceback does not appear, so it is a bit harder to determine the solution on face value\n\n### Are you willing to submit a PR? (You must receive approval from the team before submitting a PR.)\n\n- [x] Yes\n\n### Alternatives\n\nInstall pyarrow\n\n### Additional context\n\n_No response_",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "enhancement"
+  ],
+  "issue_created_at": "2026-04-07T07:27:40Z",
+  "pr_title": "fix(sql): avoid pyarrow requirement for polars output in DuckDB engine",
+  "merged_at": "2026-05-21T15:37:05Z",
+  "base_sha": "5700859403389c6241b57b2afadc463bcb0505cb",
+  "merge_commit_sha": "202917c69567696fcc1f8c13db4bffd3beb0f0ee",
+  "test_files": [
+   "tests/_sql/test_duckdb.py"
+  ],
+  "source_files": [
+   "marimo/_sql/engines/duckdb.py"
+  ],
+  "fail_to_pass": [
+   "tests._sql.test_duckdb::test_duckdb_engine_polars_no_pyarrow[auto-DataFrame]",
+   "tests._sql.test_duckdb::test_duckdb_engine_polars_no_pyarrow[lazy-polars-LazyFrame]",
+   "tests._sql.test_duckdb::test_duckdb_engine_polars_no_pyarrow[polars-DataFrame]"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10036,
+  "issue": 9255,
+  "issue_title": "marimo pair: Claude Code doesn't see cell errors automatically",
+  "issue_body": "When using `marimo pair` with Claude Code via MCP, Claude has no way to know when a cell errors unless it explicitly calls `get_notebook_errors`. Nothing prompts it to do this, so errors are silently missed.\n\n**Suggested fix:** Update `docs/guides/generate_with_ai/marimo_pair.md` to add a rule: after every `run_cell()` or `execute_code` call, the agent should call `get_notebook_errors` and fix any errors before proceeding. The MCP tool already exists \u2014 it just needs to be part of the documented protocol.",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-04-17T22:18:34Z",
+  "pr_title": "fix(server): stop scratchpad console cross-delivery between concurrent executes",
+  "merged_at": "2026-07-28T05:37:44Z",
+  "base_sha": "aee81a867385371d322d64276abbf9c8a2ac0048",
+  "merge_commit_sha": "bbed51219286ae81f08101c70ad85608b309fffb",
+  "test_files": [
+   "tests/_server/test_scratchpad.py"
+  ],
+  "source_files": [
+   "marimo/_mcp/code_server/main.py",
+   "marimo/_server/api/endpoints/execution.py",
+   "marimo/_server/scratchpad.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.test_scratchpad.TestRunScratchpadCode::test_listener_registered_only_while_lock_held"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9442,
+  "issue": 9430,
+  "issue_title": "\ud83d\udc1b Bug Report: API Parameter Validation Mismatch",
+  "issue_body": "### Describe the bug\n\n## \ud83d\udc1b Bug Report: API Parameter Validation Mismatch\n\n### Summary\nSeveral MCP tools are failing with `issubclass() arg 1 must be a class` error when called with valid parameters according to their schema definitions.\n\n### Affected Tools\n1. `get_cell_runtime_data`\n2. `get_cell_outputs`\n3. `get_tables_and_variables`\n4. `edit_notebook_tool`\n\n### Error Details\n**Error Message:** `Invalid arguments for tool '<tool_name>': Invalid arguments: issubclass() arg 1 must be a class`\n\n**Error Type:** `issubclass() arg 1 must be a class`\n\n### Expected Behavior\nThese tools should accept parameters as defined in their schemas:\n- `get_cell_runtime_data`: Should accept `session_id` (string) and `cell_ids` (list of strings)\n- `get_cell_outputs`: Should accept `session_id` (string) and `cell_ids` (list of strings)\n- `get_tables_and_variables`: Should accept `session_id` (string) and `variable_names` (list of strings)\n- `edit_notebook_tool`: Should accept `edit` (object with type, code, position)\n\n### Actual Behavior\nAll four tools fail with the same `issubclass()` validation error, suggesting a systemic issue in the parameter validation logic.\n\n### Working Tools (for comparison)\nThe following tools work correctly with similar parameter structures:\n- \u2705 `get_lightweight_cell_map`\n- \u2705 `get_notebook_errors`\n- \u2705 `lint_notebook`\n- \u2705 `get_cell_dependency_graph`\n- \u2705 `get_database_tables`\n- \u2705 `run_stale_cells_tool`\n\n### Example Failing Calls\n\n```python\nget_cell_runtime_data(session_id=\"<SESSION_ID>\", cell_ids=[\"<CELL_ID>\"])\nget_cell_outputs(session_id=\"<SESSION_ID>\", cell_ids=[\"<CELL_ID>\"])\nget_tables_and_variables(session_id=\"<SESSION_ID>\", variable_names=[\"<VARIABLE_NAME>\"])\nedit_notebook_tool(edit={\"type\": \"add_cell\", \"code\": \"...\", \"position\": {...}})\n```\n\n### Impact\n- Cannot retrieve detailed cell runtime data (code, errors, variables)\n- Cannot retrieve cell outputs (visualizations, console output)\n- Cannot inspect in-memory DataFrames and variables\n- Cannot edit notebooks (add/update/delete cells)\n\nThis severely limits the agent's ability to:\n- Debug notebook issues\n- View execution results\n- Modify notebook content\n- Perform data analysis\n\n\n\n\n---\n\n**Category:** API / Parameter Validation\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-30T08:14:47Z",
+  "pr_title": "fix: improve parameter validation error messages for list[NewType] fields",
+  "merged_at": "2026-05-05T15:49:32Z",
+  "base_sha": "1fe39e19e9af9d54db7af1396ed45beba3780392",
+  "merge_commit_sha": "cdb4b0700776403372ef362dd1b9873f2916963b",
+  "test_files": [
+   "tests/_utils/test_parse_dataclass.py"
+  ],
+  "source_files": [
+   "marimo/_utils/parse_dataclass.py"
+  ],
+  "fail_to_pass": [
+   "tests._utils.test_parse_dataclass::test_wrong_container_type_error_message"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10560,
+  "issue": 10501,
+  "issue_title": "Exporting slides including plots to PDF generates broken links",
+  "issue_body": "### Describe the bug\n\nI made a marimo notebook slide deck. I am trying to export to pdf using the \"Download as PDF\" option. I get a bunch of slides empty apart from the error message i include here. \nTried looking thorough the questions here, and also found this github PR which may (?) resolve this: https://github.com/marimo-team/marimo/pull/10215\nwould love any tips on how i can get this export going so i can share my exciting deck with others! thanks! \ud83d\ude42\n\n[dummy_slides.pdf](https://github.com/user-attachments/files/30899116/dummy_slides.pdf)\n\n[dummy_slides.py](https://github.com/user-attachments/files/30899215/dummy_slides.py)\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-08-10T12:38:54Z",
+  "pr_title": "fix: resolve blank slides and broken links in server-side PDF export (#10501)",
+  "merged_at": "2026-09-23T19:18:50Z",
+  "base_sha": "1e6cd334755f37c68628dff047cffe43ba57074b",
+  "merge_commit_sha": "95e315c129e7c2658f9cf522247ce7a0f83be3a1",
+  "test_files": [
+   "tests/_export/test_exporter.py",
+   "tests/_server/api/endpoints/test_export.py"
+  ],
+  "source_files": [
+   "marimo/_export/exporter.py"
+  ],
+  "fail_to_pass": [
+   "tests._export.test_exporter::test_export_as_slides_pdf_inlines_images_and_png_fallbacks"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 11707,
+  "issue": 11475,
+  "issue_title": "Saving layouts for distinct notebook names can overwrite another notebook layout",
+  "issue_body": "### Describe the bug\n\n`save_layout_config` removes every occurrence of `.py` from the notebook name, rather than removing only the trailing extension. As a result, `demo.py.py` and `demo.py` save their layout to the same path. Saving the second notebook's layout overwrites the first one's configuration.\n\nNames containing `.py` inside a word are also altered: `demo.pyramid.py` becomes `demoramid.grid.json`.\n\nThe notebook save path in `marimo/_session/notebook/file_manager.py` passes the actual filename to this helper, so the collision applies when layouts are saved through the application.\n\n### Code to reproduce\n\n```python\nfrom tempfile import TemporaryDirectory\n\nfrom marimo._runtime.layout.layout import (\n    LayoutConfig,\n    read_layout_config,\n    save_layout_config,\n)\n\nwith TemporaryDirectory() as directory:\n    first = save_layout_config(\n        directory, \"demo.py.py\", LayoutConfig(type=\"grid\", data={\"cols\": 2})\n    )\n    second = save_layout_config(\n        directory, \"demo.py\", LayoutConfig(type=\"grid\", data={\"cols\": 5})\n    )\n    print(first, second)\n    print(read_layout_config(directory, first))\n```\n\nActual:\n\n```text\nlayouts/demo.grid.json layouts/demo.grid.json\nLayoutConfig(type='grid', data={'cols': 5})\n```\n\nExpected: the paths are `layouts/demo.py.grid.json` and `layouts/demo.grid.json`, and the first configuration still has `cols=2`.\n\n### Proposed scope\n\nUse `app_name.removesuffix(\".py\")` when choosing the save path. Add regression tests for distinct notebook layouts, embedded `.py` substrings, and non-Python extensions. Existing `layout_file` references continue to be read as stored; this proposal does not rename existing files or change the layout JSON format. Please confirm whether any additional compatibility handling is desired.\n\nPrepared patch: https://github.com/j341nono/marimo/commit/8aee2b16d\n\n### Validation\n\nBefore the fix, four new cases fail. With the fix, the complete layout test module reports **15 passed**.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-10-26T15:12:27Z",
+  "pr_title": "fix: preserve notebook names when saving layouts",
+  "merged_at": "2026-11-06T18:26:37Z",
+  "base_sha": "45ae654dfa11acfc564bca054a039b288cfe9bc0",
+  "merge_commit_sha": "29fcb1ed8c1fcf88254aa0020172f957ebc5f825",
+  "test_files": [
+   "tests/_runtime/layout/test_layout.py"
+  ],
+  "source_files": [
+   "marimo/_runtime/layout/layout.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.layout.test_layout::test_save_layout_config[test.py.md-layouts/test.py.md.grid.json]",
+   "tests._runtime.layout.test_layout::test_save_layout_config[test.py.py-layouts/test.py.grid.json]",
+   "tests._runtime.layout.test_layout::test_save_layout_config[test.pyramid-layouts/test.pyramid.grid.json]",
+   "tests._runtime.layout.test_layout::test_save_layout_config[test.pyramid.py-layouts/test.pyramid.grid.json]",
+   "tests._runtime.layout.test_layout::test_save_layout_config_distinct_notebooks"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9631,
+  "issue": 9418,
+  "issue_title": "mo.ui.table cannot freeze index columns (only DataFrame columns are supported)",
+  "issue_body": "### Description\n\nWhen displaying a pandas DataFrame with an index, `mo.ui.table` shows the index in the UI, but it is not treated as a column. As a result, it cannot be referenced in `freeze_columns_left` or `freeze_columns_right`.\n\n### Minimal reproducible example\n```python\nimport pandas as pd\nimport marimo as mo\n\ndf = pd.DataFrame({\n    \"A\": [1, 2, 3],\n    \"B\": [4, 5, 6],\n}, index=[\"x\", \"y\", \"z\"])\n\nmo.ui.table(\n    data=df,\n    freeze_columns_left=[\"index\"]  # or \"x\" / index name\n)\n```\n### Observed behavior\nRaises:\n```python\nValueError: Column 'index' not found in table.\n```\n### Expected behavior\n\nThe index is treated as the other columns and can be frozen.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-04-28T18:42:12Z",
+  "pr_title": "fix(table): allow freezing pandas index columns",
+  "merged_at": "2026-05-21T00:49:07Z",
+  "base_sha": "1dbee64aa616196f21921379f09e44b15da0df5f",
+  "merge_commit_sha": "61be008ea623dda40abab435678853805629634f",
+  "test_files": [
+   "tests/_plugins/ui/_impl/test_table.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/table.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.test_table.TestFrozenRowHeaders::test_freeze_collision_suffixed_index",
+   "tests._plugins.ui._impl.test_table.TestFrozenRowHeaders::test_freeze_index_and_column_mixed",
+   "tests._plugins.ui._impl.test_table.TestFrozenRowHeaders::test_freeze_multiindex_levels",
+   "tests._plugins.ui._impl.test_table.TestFrozenRowHeaders::test_freeze_named_pandas_index",
+   "tests._plugins.ui._impl.test_table.TestFrozenRowHeaders::test_freeze_row_header_on_right_raises"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 9364,
+  "issue": 9363,
+  "issue_title": "Domain scoped cookies cause overrwrite",
+  "issue_body": "### Describe the bug\n\nWhen marimo runs behind a reverse proxy with multiple instances at different sub-paths (e.g. /marimo1 and /marimo2), every instance sets its session cookie with Path=/ and the same name, so opening both in one browser makes  them overwrite each other's session.\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-24T15:43:22Z",
+  "pr_title": "fix: add Path to cookie",
+  "merged_at": "2026-04-24T18:14:07Z",
+  "base_sha": "f0187ea5c2b43014b525c0a57baa1b324674b341",
+  "merge_commit_sha": "2b0f5e1f92faf94531ecd2c9ca85433f12b5a16d",
+  "test_files": [
+   "tests/_server/api/test_auth.py"
+  ],
+  "source_files": [
+   "marimo/_server/api/auth.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.api.test_auth::test_custom_session_middleware_scopes_cookie_to_base_url",
+   "tests._server.api.test_auth::test_custom_session_middleware_scopes_cookie_to_nested_base_url"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 11282,
+  "issue": 11155,
+  "issue_title": "easy workaround for wrongly infered column type using polars",
+  "issue_body": "### Description\n\nWhen the polars schema is wrongly inferred ([it defaults to checking the first 100 rows](https://docs.pola.rs/api/python/stable/reference/dataframe/index.html)), it leads to errors like:\n```log\npolars.exceptions.ComputeError: could not append value: 0.0 of type: f64 to the builder; make sure that all rows have the same schema or consider increasing `infer_schema_length`\n\nit might also be that a value overflows the data-type's capacity\n```\n\nThis is not possible when using the `mo.sql` function. Perhaps a global setting could fix this?\n\n\n### Alternatives\n\nA quick workaround is creating the following wrapper, but this removes the nice marimo sql ui.\n```python\n# helper for mitigating issues when polars infers a schema.\ndef sql(query: str) -> pl.DataFrame:\n    return pl.read_database(query, connection=engine, infer_schema_length=None)\n```\n\n\n### Additional context\n\n_No response_",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "enhancement",
+   "needs discussion"
+  ],
+  "issue_created_at": "2026-10-08T13:20:53Z",
+  "pr_title": "fix: retry SQLAlchemy schema inference on Polars conversion failure",
+  "merged_at": "2026-10-16T19:06:01Z",
+  "base_sha": "b0282348dfd2068d1c8b83cd586775322a26285b",
+  "merge_commit_sha": "cb71321349de300f9625c37ab147b315eecb538a",
+  "test_files": [
+   "tests/_sql/test_sqlalchemy.py"
+  ],
+  "source_files": [
+   "marimo/_sql/engines/sqlalchemy.py"
+  ],
+  "fail_to_pass": [
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[integer-overflow-auto]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[integer-overflow-lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[integer-overflow-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-float-auto]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-float-lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-float-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-string-after-ints-auto]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-string-after-ints-lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-string-after-ints-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-string-after-nulls-auto]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-string-after-nulls-lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_fallback[late-string-after-nulls-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_incompatible_types[lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_incompatible_types[polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_retry_failure[cannot construct a common type-auto]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_retry_failure[cannot construct a common type-lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_retry_failure[cannot construct a common type-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_retry_failure[increase infer_schema_length-auto]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_retry_failure[increase infer_schema_length-lazy-polars]",
+   "tests._sql.test_sqlalchemy::test_sqlalchemy_schema_inference_retry_failure[increase infer_schema_length-polars]"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9889,
+  "issue": 9848,
+  "issue_title": "Extra lines around nested functions conflict with Ruff formatting",
+  "issue_body": "### Describe the bug\n\nThis code with a nested function is formatted by Marimo as:\n\n```python\nimport marimo\n\n__generated_with = \"0.23.9\"\napp = marimo.App()\n\nwith app.setup:\n    import marimo as mo\n\n\n@app.cell\ndef _():\n    x = 3\n\n\n    def _foo():\n        return x + 1\n\n\n    print(_foo())\n    return\n\n\nif __name__ == \"__main__\":\n    app.run()\n```\n\nHowever, Ruff will format the code as:\n\n```python\nimport marimo\n\n__generated_with = \"0.23.9\"\napp = marimo.App()\n\nwith app.setup:\n    import marimo as mo\n\n\n@app.cell\ndef _():\n    x = 3\n\n    def _foo():\n        return x + 1\n\n    print(_foo())\n    return\n\n\nif __name__ == \"__main__\":\n    app.run()\n```\n\nNotice there is only one empty line surrounding `_foo()` when formatted with Ruff.\n\nI suspect this is because Marimo is treating the cell contents the same as the \"file\" scope, while running Ruff directly on the file will treat cells as functions.\n\nThis is probably related to marimo-team/marimo#6844.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-10T17:25:13Z",
+  "pr_title": "fix(formatter): wrap cells in function scope before ruff formatting",
+  "merged_at": "2026-06-25T00:40:25Z",
+  "base_sha": "29352cfe0e721c3efac903803cd53a93fddb0aa5",
+  "merge_commit_sha": "7ae012e48b994b430a314ee80f1f98b4b6490f1f",
+  "test_files": [
+   "tests/_utils/test_formatter.py"
+  ],
+  "source_files": [
+   "marimo/_ast/parse.py",
+   "marimo/_utils/formatter.py"
+  ],
+  "fail_to_pass": [
+   "tests._utils.test_formatter.TestRuffFormatter::test_ruff_formatter_app_function_cell",
+   "tests._utils.test_formatter.TestRuffFormatter::test_ruff_formatter_calls_ruff_function",
+   "tests._utils.test_formatter.TestRuffFormatter::test_ruff_formatter_nested_function_single_blank_line",
+   "tests._utils.test_formatter.TestRuffFormatter::test_ruff_formatter_passes_stdin_filename"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10041,
+  "issue": 9940,
+  "issue_title": "export wasm fails on NixOS",
+  "issue_body": "### Describe the bug\n\nOn NixOS all packages including marimo are stored in /nix/store which is read only. `shutils.copytree` preserves permissions, thus we get the following denied write issue\n\n```\n$ marimo export html-wasm noob.py -o tester/ --mode edit\nTraceback (most recent call last):\n  File \"/nix/store/z6q0wiws633hxixrnjyshk8n641iw41m-python3.13-marimo-0.23.6/bin/.marimo-wrapped\", line 9, in <module>\n    sys.exit(main())\n             ~~~~^^\n  File \"/nix/store/knzx18kqdy77ckzzd2qm94qbxdpvkay9-python3.13-click-8.3.1/lib/python3.13/site-packages/click/core.py\", line 1485, in __call__\n    return self.main(*args, **kwargs)\n           ~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/nix/store/knzx18kqdy77ckzzd2qm94qbxdpvkay9-python3.13-click-8.3.1/lib/python3.13/site-packages/click/core.py\", line 1406, in main\n    rv = self.invoke(ctx)\n  File \"/nix/store/knzx18kqdy77ckzzd2qm94qbxdpvkay9-python3.13-click-8.3.1/lib/python3.13/site-packages/click/core.py\", line 1873, in invoke\n    return _process_result(sub_ctx.command.invoke(sub_ctx))\n                           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/nix/store/knzx18kqdy77ckzzd2qm94qbxdpvkay9-python3.13-click-8.3.1/lib/python3.13/site-packages/click/core.py\", line 1873, in invoke\n    return _process_result(sub_ctx.command.invoke(sub_ctx))\n                           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/nix/store/knzx18kqdy77ckzzd2qm94qbxdpvkay9-python3.13-click-8.3.1/lib/python3.13/site-packages/click/core.py\", line 1269, in invoke\n    return ctx.invoke(self.callback, **ctx.params)\n           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/nix/store/knzx18kqdy77ckzzd2qm94qbxdpvkay9-python3.13-click-8.3.1/lib/python3.13/site-packages/click/core.py\", line 824, in invoke\n    return callback(*args, **kwargs)\n  File \"/nix/store/z6q0wiws633hxixrnjyshk8n641iw41m-python3.13-marimo-0.23.6/lib/python3.13/site-packages/marimo/_cli/export/commands.py\", line 954, in html_wasm\n    (Path(out_dir) / \".nojekyll\").touch()\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^\n  File \"/nix/store/60m4rxhg2fldqaak400c0lry96ijrzqn-python3-3.13.13/lib/python3.13/pathlib/_local.py\", line 714, in touch\n    fd = os.open(self, flags, mode)\nPermissionError: [Errno 13] Permission denied: 'tester/.nojekyll'\n```\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-20T12:46:22Z",
+  "pr_title": "fix: restore write permission on export directory after copytree on Nix",
+  "merged_at": "2026-07-01T22:11:56Z",
+  "base_sha": "aee81a867385371d322d64276abbf9c8a2ac0048",
+  "merge_commit_sha": "6027d82ea97b0a6f1ca47c58548b36307f6f8517",
+  "test_files": [
+   "tests/_server/export/test_exporter.py"
+  ],
+  "source_files": [
+   "marimo/_server/export/exporter.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.export.test_exporter::test_export_assets_preserves_write_permission"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 9188,
+  "issue": 9168,
+  "issue_title": "SQL cell CTEs sometimes get added as cell dependencies",
+  "issue_body": "### Describe the bug\n\nI have noticed a strange (and very niche) bug when writing a SQL cell that involves a CTE and some joins to other tables that are given the _same alias_ (in my example I give `num_exams` and `classes` the alias `c`), the raw `.py` source code adds the CTE as a dependency argument to that cell. If these aliases are made different, the dependency on the CTE disappears. In practice having two identical aliases for separate tables is not great practice but it doesn't throw a `duckdb` error unless the two tables in question have a common column that you are selecting.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-13T17:29:12Z",
+  "pr_title": "fix cte refs for errored paths, and dml",
+  "merged_at": "2026-04-15T15:36:55Z",
+  "base_sha": "3b3b018e4ae4e3d62715befffcfec462e8a411e1",
+  "merge_commit_sha": "20f869d74fe145d3bfde66a1c8af1338b877e5cf",
+  "test_files": [
+   "tests/_ast/test_sql_visitor.py"
+  ],
+  "source_files": [
+   "marimo/_ast/sql_visitor.py"
+  ],
+  "fail_to_pass": [
+   "tests._ast.test_sql_visitor.TestFindSQLRefs::test_cte_name_matches_real_table_with_duplicate_alias",
+   "tests._ast.test_sql_visitor.TestFindSQLRefs::test_cte_with_duplicate_join_aliases",
+   "tests._ast.test_sql_visitor.TestFindSQLRefs::test_cte_with_duplicate_join_aliases_mixed_case",
+   "tests._ast.test_sql_visitor.TestFindSQLRefs::test_dml_with_cte",
+   "tests._ast.test_sql_visitor.TestFindSQLRefs::test_multiple_ctes_with_duplicate_aliases",
+   "tests._ast.test_sql_visitor.TestFindSQLRefs::test_schema_qualified_table_same_name_as_cte"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9861,
+  "issue": 9829,
+  "issue_title": "`@mo.persistent_cache` produces non-deterministic hash keys across sessions when function body contains set literals",
+  "issue_body": "### Describe the bug\n\n`@mo.persistent_cache` generates inconsistent cache keys across separate notebook sessions when the decorated function's body contains a `set` literal (e.g., `{\"A\", \"B\", \"C\", \"D\", \"E\"}`). This causes cache misses on every run instead of reusing the existing cache, defeating the purpose of persistent caching.\n\nCrucially, the set does **not** need to be executed, its mere presence in the function body is sufficient to trigger the bug. This suggests the issue lies in how the function body is hashed (e.g., via pickling or bytecode inspection), which is affected by Python's non-deterministic `set` ordering across processes (`PYTHONHASHSEED`).\n\n**To reproduce**\nSave the \"Code to reproduce\" as `notebook.py`, then run\n```bash\nrm -rf __marimo__/cache/myfunc/ && for i in $(seq 1 10); do python notebook.py; done\n```\n**Expected behavior**\nThe cache is created on the first run. All subsequent runs reuse the cache and return the same `datetime` value.\n**Actual behavior**\nNew caches are frequently created across runs, producing different `datetime` values:\n```\n2026-06-09 09:17:47.313718\n2026-06-09 09:17:47.781402\n2026-06-09 09:17:48.182414\n...\n```\nSetting `p=True` reveals the cause, the set is printed with a different ordering on each run:\n```\n{'A', 'C', 'D', 'E', 'B'}\n{'E', 'B', 'D', 'C', 'A'}\n{'D', 'A', 'C', 'B', 'E'}\n...\n```\n**Workaround**\nRemoving the set literal (or replacing it with a sorted structure like a `list` or `tuple`) restores deterministic caching behavior.\n**Additional context**\nThe non-determinism of `set` iteration across Python processes (due to `PYTHONHASHSEED`) is a known Python behavior. The fix likely involves normalizing or sorting set contents before hashing, or using a hash seed-independent serialization strategy (e.g., AST-based hashing rather than bytecode/pickle-based hashing).\n\nRelated issues: #3259 (caching robustness and non-determinism), #5542 (non-deterministic pickling of Pydantic models in cache keys).\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-09T08:28:02Z",
+  "pr_title": "fix: apply ordering to frozen set as it drifts with PYTHONHASHSEED",
+  "merged_at": "2026-06-11T20:46:47Z",
+  "base_sha": "ad5cd89804a26f84342b89496ef401bee87722b6",
+  "merge_commit_sha": "c367fb9cebab7d075eb70924779ccb8d836a43a7",
+  "test_files": [
+   "tests/_save/test_hash.py"
+  ],
+  "source_files": [
+   "marimo/_save/hash.py"
+  ],
+  "fail_to_pass": [
+   "tests._save.test_hash.TestSetLiteralDeterminism::test_hash_deterministic_across_hashseed"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11337,
+  "issue": 10725,
+  "issue_title": "mo.status.progress_bar shows wrong state when some updates are fast",
+  "issue_body": "### Describe the bug\n\nThere seem to be some throttling that cause an old state to be shown when some iterations are very fast. Using the internal `marimo_output.flush()` solves the problem, but I think that should not be needed.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-02T14:57:49Z",
+  "pr_title": "fix: flush progress text changes immediately",
+  "merged_at": "2026-10-20T02:01:18Z",
+  "base_sha": "5f59ef3661b90d0e2f4111fc66cde7ca9c49608b",
+  "merge_commit_sha": "2dc443678a11fcd7457c243761458936235250a5",
+  "test_files": [
+   "tests/_plugins/stateless/status/test_progress.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/stateless/status/_progress.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.stateless.status.test_progress::test_rapid_text_updates[subtitle-progress_bar]",
+   "tests._plugins.stateless.status.test_progress::test_rapid_text_updates[subtitle-spinner]",
+   "tests._plugins.stateless.status.test_progress::test_rapid_text_updates[title-progress_bar]",
+   "tests._plugins.stateless.status.test_progress::test_rapid_text_updates[title-spinner]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9043,
+  "issue": 9015,
+  "issue_title": "Altair SVG doesn't render with layouts",
+  "issue_body": "### Describe the bug\n\nEnabling the Altair SVG renderer breaks charts that are rendered within layouts. The raw base64-encoded string is rendered instead of the image:\n\n<img width=\"1005\" height=\"776\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/4ce773f4-2eaa-4bd5-99d7-744bceea8733\" />\n\n(likely related to #8443)\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-03T13:54:24Z",
+  "pr_title": "fix: SVG data URL rendering in layout elements",
+  "merged_at": "2026-04-06T13:48:50Z",
+  "base_sha": "b59cb0e0f504606e3ec8888bcc746010abd74519",
+  "merge_commit_sha": "e66299a9a1ee8689eaea7b9c75cefad410f22731",
+  "test_files": [
+   "tests/_output/formatters/test_matplotlib.py"
+  ],
+  "source_files": [
+   "marimo/_output/formatting.py"
+  ],
+  "fail_to_pass": [
+   "tests._output.formatters.test_matplotlib::test_matplotlib_svg_rendering_in_layout"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10678,
+  "issue": 10675,
+  "issue_title": "Nested recursive functions with names beginning with `_` raise `NameError`",
+  "issue_body": "### Describe the bug\n\nFunctions defined within functions raise a`NameError` if said inner function is recursive. The issue seems to be related to Marimo's behaviour where underscore-leading-named objects are scope-limited to the current cell. \n\nIn addition to the environment below, I also confirmed this occurs on a machine with Linux/WSL2, with Marimo running in Chrome, with Python 3.12.13.\n\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-08-27T14:47:00Z",
+  "pr_title": "fix: recursive private functions break due to reference order",
+  "merged_at": "2026-09-01T17:38:25Z",
+  "base_sha": "5c888b9bf0c972e03542710e16045bf81ec56c98",
+  "merge_commit_sha": "1ba2080d8492731291f1b3030f68ae248282b59c",
+  "test_files": [
+   "tests/_runtime/test_runtime.py"
+  ],
+  "source_files": [
+   "marimo/_ast/visitor.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.test_runtime.TestExecution::test_nested_private_recursive_function[k]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_private_recursive_function[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_private_recursive_function[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_public_recursive_function[k]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_public_recursive_function[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_public_recursive_function[strict_kernel]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11285,
+  "issue": 11248,
+  "issue_title": "Underscores in docstring code spans erroneously escaped in pop-up help IFF docstring does not contain 'Args:' section",
+  "issue_body": "### Describe the bug\n\nIf you add code spans containing underscores to a docstring which does not contain an 'Args:' section, then the underscores will be erroneously backslash escaped in the pop-up help:\n\n<img width=\"864\" height=\"381\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/23b35fd7-6402-4adc-a22b-5ee1f1981bea\" />\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-10-15T06:35:16Z",
+  "pr_title": "fix: preserve underscores in docstring code spans",
+  "merged_at": "2026-10-16T20:23:19Z",
+  "base_sha": "b0282348dfd2068d1c8b83cd586775322a26285b",
+  "merge_commit_sha": "5e8e83e4d9ce4780255581d10c49f10a7a680e69",
+  "test_files": [
+   "tests/_utils/test_docs.py"
+  ],
+  "source_files": [
+   "marimo/_utils/docs.py"
+  ],
+  "fail_to_pass": [
+   "tests._utils.test_docs::test_google_docstring_custom_named_varargs",
+   "tests._utils.test_docs::test_google_docstring_infers_types_from_signature",
+   "tests._utils.test_docs::test_google_docstring_infers_varargs_types_from_signature",
+   "tests._utils.test_docs::test_google_docstring_preserves_explicit_types",
+   "tests._utils.test_docs::test_google_docstring_to_markdown_complex",
+   "tests._utils.test_docs::test_google_docstring_to_markdown_oneliner",
+   "tests._utils.test_docs::test_google_docstring_to_markdown_summary",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[-False]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Code:\\n```python\\nshout_factor = 1\\n```-True]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use \\\\`shout_factor\\\\`.-False]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use ``a`b_c``.-True]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use ``shout_factor``.-True]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use `shout_factor.-False]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use `shout_factor`.-True]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use `shout_factor``.-False]",
+   "tests._utils.test_docs::test_markdown_converter_can_convert[Use shout_factor.-False]",
+   "tests._utils.test_docs::test_process_code_block_content"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9229,
+  "issue": 9213,
+  "issue_title": "marimo.ui.refresh value attribute has type str, not int",
+  "issue_body": "### Describe the bug\n\nThe doc string for refresh says:\n`    Attributes:\n        value (int): The time in seconds since the refresh has been activated.`\nHowever, refresh.value is actually of type 'str' taking the form \"\\<refresh period\\> (\\<count\\>)\". You can see that in current refresh demo notebook:\nhttps://docs.marimo.io/api/inputs/refresh/#refresh\n\nImplementing the documented behavior where the value be the time in seconds (int, float, or whatever) would be useful from a programmatic standpoint, and so that feels like the right solution. I haven't traced down the internal magic to make that happen, yet.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-16T00:40:05Z",
+  "pr_title": "Fix: mo.ui.refresh typing and docs",
+  "merged_at": "2026-04-16T18:36:53Z",
+  "base_sha": "30cf0a59566016c76383f11741211ffb660db2fc",
+  "merge_commit_sha": "0cf349de1de7eacb2a5f8ba41a19e63395fb9ac0",
+  "test_files": [
+   "tests/_plugins/ui/_impl/test_refresh.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/refresh.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.test_refresh::test_refresh_initial_value_is_empty_string",
+   "tests._plugins.ui._impl.test_refresh::test_refresh_value_updates_to_frontend_string[k]",
+   "tests._plugins.ui._impl.test_refresh::test_refresh_value_updates_to_frontend_string[lazy_kernel]",
+   "tests._plugins.ui._impl.test_refresh::test_refresh_value_updates_to_frontend_string[strict_kernel]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10908,
+  "issue": 10901,
+  "issue_title": "Reactive Tests Reimport Issue Leads to Pytorch assertion",
+  "issue_body": "### Describe the bug\n\nI've been working through the Marimo notebooks for the CMU Intro to Modern AI Course, and have consistently hit the following Python Runtime Error.\n\nMy quick triage of this seems to show it's an issue between Pytorch's C++ library, and how Marimo does imports on new PyTest runs.\n\n```\n=================================== FAILURES ===================================\n__________________________ test_train_llm_chat_local ___________________________\n\n    def test_train_llm_chat_local():\n>       test_train_llm_chat(train_llm_chat)\n\nmarimo://hw6_r1.py#cell_id=cell:2: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \nhw6_tests.py:804: in test_train_llm_chat\n    torch.manual_seed(0)\n../.venv/lib/python3.14/site-packages/torch/_compile.py:47: in inner\n    import torch._dynamo\n../.venv/lib/python3.14/site-packages/torch/_dynamo/__init__.py:13: in <module>\n    from . import (\n../.venv/lib/python3.14/site-packages/torch/_dynamo/aot_compile.py:17: in <module>\n    from torch._dynamo.convert_frame import GraphRuntimeEnv\n../.venv/lib/python3.14/site-packages/torch/_dynamo/convert_frame.py:62: in <module>\n    from torch._dynamo.symbolic_convert import TensorifyState\n../.venv/lib/python3.14/site-packages/torch/_dynamo/symbolic_convert.py:65: in <module>\n    from . import (\n../.venv/lib/python3.14/site-packages/torch/_dynamo/trace_rules.py:45: in <module>\n    import torch._inductor.test_operators\n<frozen importlib._bootstrap>:1371: in _find_and_load\n    ???\n<frozen importlib._bootstrap>:1342: in _find_and_load_unlocked\n    ???\n<frozen importlib._bootstrap>:938: in _load_unlocked\n    ???\n../.venv/lib/python3.14/site-packages/_pytest/assertion/rewrite.py:188: in exec_module\n    exec(co, module.__dict__)\n../.venv/lib/python3.14/site-packages/torch/_inductor/test_operators.py:8: in <module>\n    _test_lib_def = torch.library.Library(\"_inductor_test\", \"DEF\")\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = <[AttributeError(\"'Library' object has no attribute 'kind'\") raised in repr()] Library object at 0x118573ad0>\nns = '_inductor_test', kind = 'DEF', dispatch_key = ''\n\n    def __init__(self, ns, kind, dispatch_key=\"\"):\n        from torch.fx.operator_schemas import _SCHEMA_TO_SIGNATURE_CACHE\n    \n        if kind not in (\"IMPL\", \"DEF\", \"FRAGMENT\"):\n            raise ValueError(f\"Unsupported kind: {kind}\")\n    \n        if ns in _reserved_namespaces and (kind == \"DEF\" or kind == \"FRAGMENT\"):\n            raise ValueError(\n                f\"{ns} is a reserved namespace. Please try creating a library with another name.\"\n            )\n    \n        f = sys._getframe(1)\n        filename, lineno = f.f_code.co_filename, f.f_lineno\n>       self.m: Any | None = torch._C._dispatch_library(\n            kind, ns, dispatch_key, filename, lineno\n        )\nE       RuntimeError: Only a single TORCH_LIBRARY can be used to register the namespace _inductor_test; please put all of your definitions in a single TORCH_LIBRARY block.  If you were trying to specify implementations, consider using TORCH_LIBRARY_IMPL (which can be duplicated).  If you really intended to define operators for a single namespace in a distributed way, you can use TORCH_LIBRARY_FRAGMENT to explicitly indicate this.  Previous registration of TORCH_LIBRARY was registered at /Users/b/projects/spaced_rep/intro_to_modern_ai/.venv/lib/python3.14/site-packages/torch/_inductor/test_operators.py:8; latest registration was registered at /Users/b/projects/spaced_rep/intro_to_modern_ai/.venv/lib/python3.14/site-packages/torch/_inductor/test_operators.py:8\n\n../.venv/lib/python3.14/site-packages/torch/library.py:244: RuntimeError\n```\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-18T14:01:58Z",
+  "pr_title": "fix: selectively prune modules on pytest",
+  "merged_at": "2026-09-18T21:30:59Z",
+  "base_sha": "50e686042eb46de3138b049f76dbc8b811cfcd3c",
+  "merge_commit_sha": "e5686b9196279c1a6242ba8f58d1058157686340",
+  "test_files": [
+   "tests/_runtime/reload/test_autoreload.py",
+   "tests/_runtime/test_pytest_runtime.py"
+  ],
+  "source_files": [
+   "marimo/_runtime/pytest.py",
+   "marimo/_runtime/reload/autoreload.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.reload.test_autoreload.TestSkipCache::test_is_user_module_builtin_has_no_file",
+   "tests._runtime.reload.test_autoreload.TestSkipCache::test_is_user_module_stdlib",
+   "tests._runtime.reload.test_autoreload.TestSkipCache::test_is_user_module_user_code",
+   "tests._runtime.reload.test_autoreload.TestSkipCache::test_watcher_path_still_sees_installed_packages",
+   "tests._runtime.test_pytest_runtime::test_rerun_keeps_lazily_imported_modules"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9951,
+  "issue": 9947,
+  "issue_title": "Pint Pandas series don't display correctly",
+  "issue_body": "### Describe the bug\n\nFor the last few versions, Pint Pandas dataframes/series do not display correctly. From what I can tell, this broke in an update from `0.18.0` -> `0.18.1` (though I vaguely remember some other update coming along in since that temporarily fixed it).\n\n| Current (`>=0.18.1`) | Old (`<=0.18.0`) |\n|--|--|\n|<img width=\"403\" height=\"347\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/1a5d9e11-15fc-424d-8362-e5128801d5de\" /> |<img width=\"158\" height=\"187\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/254a3eca-8622-4b61-be2a-e1b9572e3b3b\" />|\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-21T17:42:10Z",
+  "pr_title": "fix: stringify pint-pandas values in table JSON output",
+  "merged_at": "2026-06-23T14:56:08Z",
+  "base_sha": "2f6ca50884aee73880254bc4d804c982d2fa059a",
+  "merge_commit_sha": "9658cdb9650c6322eb096b6e622fdce05a22844c",
+  "test_files": [
+   "tests/_plugins/ui/_impl/tables/test_pandas_table.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/tables/pandas_table.py",
+   "marimo/_smoke_tests/tables/extension_array_types.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_does_not_modify_original_data",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_empty",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_invalid_column",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_partial",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_categorical_data",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_complex_data",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_datetime_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_empty_dataframe",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_mixed_types",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_multi_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_nan",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_apply_formatting_with_none_values",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_complex_data_field_types",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_dataframe_with_all_null_column",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_dataframe_with_mixed_types",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_dataframe_with_multiindex",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_drop_columns",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_empty_dataframe",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_extension_column_needs_stringify_for_rich_extension_values",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_extension_column_needs_stringify_skips_json_primitives",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_extension_column_needs_stringify_with_duplicate_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_geopandas_different_geometry_types",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_geopandas_geometry_serialization",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_field_types",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_field_types_nullables",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_field_types_str_dtype",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_field_types_with_datetime",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_field_types_with_pil_images",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers_date_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers_index_column_name_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers_multi_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers_multi_index_partial_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers_no_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_row_headers_timedelta_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_sample_values",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_unique_column_values",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_get_unique_column_values_str_dtype",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_handle_integer_column_names_no_mutation",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_handle_non_string_column_names_no_mutation",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_infs",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_is_type",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_limit",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_nans",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_package_name",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_datetime_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_index_structure",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_integer_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_multiindex",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_multiindex_with_integer_level_names",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_named_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_preserves_unnamed_multiindex",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_string_column_with_nulls",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_with_index_column_name_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_with_index_columns",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_with_multiindex_column_name_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_with_regex",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_search_with_trivial_index_no_change",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_select_columns",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_select_rows",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_select_rows_empty",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_sort_values",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_sort_values_with_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_sort_values_with_mixed_types",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_sort_values_with_nulls",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_boolean",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_date",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_does_fail_on_each_column",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_integer",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_list",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_number",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_summary_string",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_take",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_take_negative",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_take_negative_offset",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_take_out_of_bounds",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_take_zero",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_arrow_ipc_fallback_for_unsupported_extension_dtype",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_csv",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_csv_datetime",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_csv_datetime_with_milliseconds",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_csv_datetime_with_nanoseconds",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_csv_datetime_with_timezone",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_bigint",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_complex_number_handling",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_date_objects_from_dt_date",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_datetime_handling",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_format_mapping",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_multi_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_multi_index_name_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_multi_index_numeric",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_named_range_index",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_numpy_complex_handling",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_series_name_conflict",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_str_keeps_numeric_extension_columns",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_str_strict_json",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_str_strict_json_with_complex_data",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_str_strict_json_with_nans",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_json_uuid_encoding",
+   "tests._plugins.ui._impl.tables.test_pandas_table.TestPandasTableManager::test_to_parquet"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 10531,
+  "issue": 10530,
+  "issue_title": "Duration column shows warning in dataframe viewer",
+  "issue_body": "### Describe the bug\n\nWhen creating a duration column in polars (and potentially other backends as well) a warning is shown:\n\n```\n[W 260812 21:33:38 table:1252] Failed to get bin values for column duration: `timestamp` operation not supported for dtype `duration[\u03bcs]`\n```\n\nI will submit a PR for this\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-08-13T03:41:00Z",
+  "pr_title": "fix: ignore warnings for duration in column summaries.",
+  "merged_at": "2026-08-21T18:00:23Z",
+  "base_sha": "67b0dff1801c8b62163d2eb63c0438433f031f96",
+  "merge_commit_sha": "666e9223ff9c4f7bd83ba77cac0ec81012587f1b",
+  "test_files": [
+   "tests/_plugins/ui/_impl/test_table.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/table.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.test_table::test_polars_duration_column_summaries_do_not_warn"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10121,
+  "issue": 10118,
+  "issue_title": "marimo.image_compare output nothing",
+  "issue_body": "### Describe the bug\n\nThe marimo.image_compare() doesn't show anything and don't give any error log, this happens both in my notebook:\n\n<img width=\"799\" height=\"158\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/2e138685-e0e0-4c19-86e5-a1e93f605eff\" />\n\nand in the [marimo doc](https://docs.marimo.io/api/media/image_compare/?h=compare):\n\n<img width=\"1059\" height=\"632\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/d11fa812-137e-459c-8705-55b1fe727251\" />\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-09T15:32:44Z",
+  "pr_title": "fix(image_compare): surface load errors instead of rendering a silent blank",
+  "merged_at": "2026-07-16T16:35:56Z",
+  "base_sha": "503b7f433ca11db684b2ab69a3307787c4bbcc27",
+  "merge_commit_sha": "56bd6af7d84e37adac2f47ec8b641b6c98f0138a",
+  "test_files": [
+   "tests/_plugins/stateless/test_image_compare.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/stateless/image_compare.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.stateless.test_image_compare::test_image_compare_invalid_source_raises"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10649,
+  "issue": 10648,
+  "issue_title": "mo.ui.date_range default value can fall outside its declared start/stop range",
+  "issue_body": "### Describe the bug\n\n`mo.ui.date_range` produces a default value outside its own declared `[start, stop]` range when only one bound is given, unlike its `mo.ui.date` / `mo.ui.datetime` siblings which clamp correctly.\n\n```python\nimport marimo as mo, datetime as dt\n\n# sibling clamps correctly:\nmo.ui.date(start=\"2030-01-01\").value          # date(2030, 1, 1) \u2014 in bounds\n\n# date_range ignores the supplied bound:\nmo.ui.date_range(start=\"2030-01-01\").value    # (today, today) \u2014 BEFORE start\nmo.ui.date_range(stop=\"2000-01-01\").value     # (today, today) \u2014 AFTER stop\n```\n\nWhen exactly one of `start`/`stop` is provided and no explicit `value`, `date_range` falls back to `(today, today)` and ignores the bound, so the widget initializes out of its own range (and the `None`-value path skips the bounds validation the sibling widgets run).\n\n### Expected behavior\n\n`date_range` should clamp its default to the supplied bound, matching `date`/`datetime`: `start=\"2030-01-01\"` \u2192 `(2030-01-01, 2030-01-01)`, `stop=\"2000-01-01\"` \u2192 `(2000-01-01, 2000-01-01)`.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-08-25T08:54:43Z",
+  "pr_title": "fix(dates): date_range default respects a single supplied bound",
+  "merged_at": "2026-09-10T04:16:47Z",
+  "base_sha": "a7e2bd12c4a0b39d4d73a80e36e028347aa17cb8",
+  "merge_commit_sha": "0336d5cfdf1633b01962e451c4ce0493ed90d372",
+  "test_files": [
+   "tests/_plugins/ui/_impl/test_dates.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/dates.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.test_dates::test_date_range_single_bound_default"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9049,
+  "issue": 9048,
+  "issue_title": "Altair chart fails to render after enabling PNG renderer",
+  "issue_body": "### Describe the bug\n\nWhen the Altair PNG renderer is enabled via `alt.renderers.enable(\"png\")`, marimo fails to format the chart and raises a `TypeError`. This is because the `_repr_mimebundle_()` method returns PNG bytes data and metadata (width and height), which cannot be serialized by `json.dumps()` in marimo's Altair formatter.\n\n<img width=\"600\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/9e5c4745-b8fe-4e8b-9c63-c89603c99e70\" />\n\nThis issue seems to be caused by a change in Altair (see altair-viz/altair#3163). \n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-04T06:45:34Z",
+  "pr_title": "Fix: Altair chart fails to render after enabling PNG renderer",
+  "merged_at": "2026-04-06T13:16:28Z",
+  "base_sha": "b59cb0e0f504606e3ec8888bcc746010abd74519",
+  "merge_commit_sha": "a492f88eb20cc7f8c6f5291172fbf83c1d34cca5",
+  "test_files": [
+   "tests/_output/formatters/test_altair_formatters.py"
+  ],
+  "source_files": [
+   "marimo/_output/formatters/altair_formatters.py"
+  ],
+  "fail_to_pass": [
+   "tests._output.formatters.test_altair_formatters::test_altair_formatter_png"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9561,
+  "issue": 4583,
+  "issue_title": "New dataframe transform: Polars Native Expand Dict Transformation",
+  "issue_body": "### Description\n\nI'm proposing to extend `Expand Dict` dataframe transformation that implements Polars' column unnest functionality. Currently, marimo has an `Expand Dict` feature, but it fails when a column contains null values, throwing the error: `'NoneType' object cannot be converted to 'PyDict'`.\n\n### Suggested solution\n\nThe native Polars method df.unnest(\"column_name\") handles null values gracefully without failing. This new transformation would leverage the Polars unnest method directly, making it more robust when working with dictionaries that contain null values. \n\nIt would allow users to flatten nested dictionaries into separate columns without having to pre-process the data to handle null values. \n\nI am willing to submit a PR to implement this functionality if desired.\n\n### Alternative\n\n_No response_\n\n### Additional context\n\nError message:\n<img width=\"922\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/19aae353-3186-4aee-97c3-0d2ef065f3cf\" />",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "enhancement",
+   "help wanted"
+  ],
+  "issue_created_at": "2025-04-18T08:23:04Z",
+  "pr_title": "Fix: expand dict transformation",
+  "merged_at": "2026-07-08T15:57:00Z",
+  "base_sha": "d5dcc65d490ce461c38807677bca8091575df900",
+  "merge_commit_sha": "dbcb6005e2c9b87cdad77e1b33e413bba610f0b1",
+  "test_files": [
+   "tests/_plugins/ui/_impl/dataframes/test_handlers.py",
+   "tests/_plugins/ui/_impl/dataframes/test_print_code.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/dataframes/transforms/handlers.py",
+   "marimo/_plugins/ui/_impl/dataframes/transforms/print_code.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict[df0-expected0]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict[df1-expected1]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict[df2-expected2]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict[df3-expected3]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict_duplicate_columns_raises[df3]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict_nested_dicts[df0-expected0]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict_nested_dicts[df1-expected1]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict_unsupported_column_raises[df0]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict_unsupported_column_raises[df1]",
+   "tests._plugins.ui._impl.dataframes.test_handlers.TestTransformHandler::test_expand_dict_unsupported_column_raises[df2]",
+   "tests._plugins.ui._impl.dataframes.test_print_code::test_print_code_expand_dict_nan_pandas",
+   "tests._plugins.ui._impl.dataframes.test_print_code::test_print_code_expand_dict_nested_dict_pandas",
+   "tests._plugins.ui._impl.dataframes.test_print_code::test_print_code_expand_dict_nested_dict_polars",
+   "tests._plugins.ui._impl.dataframes.test_print_code::test_print_code_result_matches_actual_transform_ibis"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 10256,
+  "issue": 10153,
+  "issue_title": "Compatibility of Google Vertex and Pydantic-AI",
+  "issue_body": "### Describe the bug\n\nTried marino 0.23.14 with Google env variables in order to use Gemini via service account. Used to work, now got:\n\"\"\"GoogleProvider.__init__() got an unexpected keyword argument vertexai\"\"\"\nAccording to google, this is a conflict with latest pydantic.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-12T14:28:17Z",
+  "pr_title": "fix: support Google Vertex with Pydantic-AI v2",
+  "merged_at": "2026-07-21T17:05:30Z",
+  "base_sha": "eff020509e9dd6f788e2c5c0ae1c3553ddebb793",
+  "merge_commit_sha": "081fa58f4e412ba49b204a317eadad6048b6faa6",
+  "test_files": [
+   "tests/_server/ai/test_providers.py"
+  ],
+  "source_files": [
+   "marimo/_server/ai/providers.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.ai.test_providers::test_google_provider_selection[vertex]",
+   "tests._server.ai.test_providers::test_google_provider_selection[vertex_default_location]"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 10101,
+  "issue": 10056,
+  "issue_title": "Dark mode not working on deployed server",
+  "issue_body": "### Describe the bug\n\nI am running a marimo notebook in edit/run mode. in my local env it works but when i deploy it to a server its just light. interestingly in run mode on the server when i download as HTML i see it in dark mode. there should also be a toggle between light/dark mode when we use marimo run on a deployed server which the icon does not exist today.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-02T11:31:12Z",
+  "pr_title": "fix(server): respect per-notebook inline theme when serving a directory",
+  "merged_at": "2026-07-08T17:41:44Z",
+  "base_sha": "985a19cd59dcbc100107d76ebdd33dd8bacf64e9",
+  "merge_commit_sha": "d90350f385163e9fa03769550406223ab504736d",
+  "test_files": [
+   "tests/_server/api/endpoints/test_assets.py"
+  ],
+  "source_files": [
+   "marimo/_server/api/deps.py",
+   "marimo/_smoke_tests/inline_theme_dark.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.api.endpoints.test_assets::test_config_manager_at_file_directory_keys"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 10092,
+  "issue": 7433,
+  "issue_title": "mo.ui.dataframe fails with .form() and a row filter",
+  "issue_body": "### Describe the bug\n\nI was playing around with marimo-team/marimo#4458 and found the following issue:\n\nWhen adding a `.form()` to `mo.ui.dataframe()` and selecting a column after applying  ***Filter Rows*** it hangs and produces the following error-message:\n\n> Error applying dataframe transform: Value '{'type': 'filter_rows', 'operation': 'keep_rows', 'where': \\[{ ...\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2025-12-08T12:34:16Z",
+  "pr_title": "fix: apply mo.ui.dataframe row filter when submitted via .form()",
+  "merged_at": "2026-07-08T16:01:35Z",
+  "base_sha": "d5dcc65d490ce461c38807677bca8091575df900",
+  "merge_commit_sha": "e96c0c3dff9741914b14828dd7c9cf446c77c4ca",
+  "test_files": [
+   "tests/_plugins/ui/_impl/dataframes/test_dataframe.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/dataframes/dataframe.py",
+   "marimo/_plugins/ui/_impl/dataframes/transforms/types.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.dataframes.test_dataframe.TestDataframes::test_dataframe_filter_rows_accepts_legacy_where_list"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9228,
+  "issue": 9226,
+  "issue_title": "SharedMemoryStorage teardown can clear virtual files still owned by another live session",
+  "issue_body": "### Describe the bug\n\nOn current `main`, a live AppHost-backed session can lose `@file/...` outputs when another live session for the same notebook tears down.\n\nI validated this against `main` at `30cf0a59566016c76383f11741211ffb660db2fc`.\n\nThe underlying problem appears to be:\n- AppHost-backed run sessions use `virtual_file_storage=\"shared_memory\"`\n- multiple live sessions for one notebook can coexist in one AppHost process\n- each session gets its own `VirtualFileRegistry`\n- `VirtualFileRegistry.shutdown()` calls `storage.shutdown(keys=...)`\n- `SharedMemoryStorage.shutdown(keys=...)` currently ignores `keys` and clears all tracked entries\n\nSo one live session's teardown can clear shared-memory-backed virtual files that are still owned by another live session.\n\n### Minimal validation\n\nI added this repo-native regression test and it fails on current `main`:\n\n```bash\nuv run --group test pytest tests/_runtime/test_virtual_file.py -k shared_shared_memory_storage -q\n```\n\nTest:\n- `tests/_runtime/test_virtual_file.py::test_virtual_file_registry_shared_shared_memory_storage`\n\nObserved result: after `registry1.shutdown()`, reading `registry2`'s still-live virtual file returns 404.\n\n### Why this seems in-scope\n\nThis looks like a real runtime-consistency bug, not an intended behavior choice:\n- it can break shareable/deployable app behavior\n- it creates cross-session output inconsistency\n- it regresses the same general product surface that `#7847` / `#8145` fixed for shared in-memory storage\n\nThis seems like a shared-memory/AppHost variant of that earlier multi-registry bug class.\n\n### Related history\n\n- `#7847`\n- `#8073`\n- `#8145`\n- `#9181`\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-04-16T16:42:04Z",
+  "pr_title": "fix: preserve shared-memory virtual files owned by other live sessions",
+  "merged_at": "2026-04-23T15:31:52Z",
+  "base_sha": "30cf0a59566016c76383f11741211ffb660db2fc",
+  "merge_commit_sha": "f02d0cdef0819a122b8c5db5d00384df4e5e6a7a",
+  "test_files": [
+   "tests/_runtime/test_storage.py",
+   "tests/_runtime/test_virtual_file.py"
+  ],
+  "source_files": [
+   "marimo/_runtime/virtual_file/storage.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.test_storage.TestSharedMemoryStorage::test_shutdown_with_keys_only_removes_requested_entries",
+   "tests._runtime.test_virtual_file::test_virtual_file_registry_shared_shared_memory_storage"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10801,
+  "issue": 10800,
+  "issue_title": "Issue with mssql duckdb extension >=0.2.5",
+  "issue_body": "### Describe the bug\n\nUsing the latest version of [mssql duckdb extension](https://github.com/hugr-lab/mssql-extension) (0.2.5) with duckdb 1.5.5 raises several warnings when attaching a sql server database, queries actually seems to work but just in case, I'm reporting it here.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-11T14:20:12Z",
+  "pr_title": "fix: recognize MSSQL DuckDB string type aliases",
+  "merged_at": "2026-09-11T16:19:09Z",
+  "base_sha": "104e5dcd38e58f03a8130e30c66ba546c23b8104",
+  "merge_commit_sha": "912a94df2146d562aa6f663b4022ee4d57c3ba74",
+  "test_files": [
+   "tests/_data/test_get_datasets.py"
+  ],
+  "source_files": [
+   "marimo/_data/get_datasets.py"
+  ],
+  "fail_to_pass": [
+   "tests._data.test_get_datasets::test_db_type_to_data_type_mssql_strings[MSSQL_NVARCHAR(50)]",
+   "tests._data.test_get_datasets::test_db_type_to_data_type_mssql_strings[MSSQL_NVARCHAR(MAX)]",
+   "tests._data.test_get_datasets::test_db_type_to_data_type_mssql_strings[MSSQL_VARCHAR(30)]",
+   "tests._data.test_get_datasets::test_db_type_to_data_type_mssql_strings[MSSQL_VARCHAR(MAX)]",
+   "tests._data.test_get_datasets::test_db_type_to_data_type_mssql_strings[mssql_nvarchar(8)]",
+   "tests._data.test_get_datasets::test_db_type_to_data_type_mssql_strings[mssql_varchar(250)]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11672,
+  "issue": 11658,
+  "issue_title": "Autocompletion of paths is inconsistent with user input on Windows",
+  "issue_body": "### Describe the bug\n\nWhen writing a string that looks like a path, Marimo automatically suggests options for its autocompletion, even if using forward slash on Windows (which is legal):\n<img width=\"648\" height=\"93\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/c0615f12-8804-424c-9d42-327d11638f87\" />\n\nBut on pressing Tab, the autocompletion messes up the string by inserting a backward slash:\n<img width=\"635\" height=\"80\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/3513b08d-f7b2-480c-8435-5277e9857db8\" />\n\nNow, autocompletion won't work, and the string would work only if it's a raw string `r\"C:\\path...\"`.\n\nCan the autocompletion be fixed so it's consistent with what user writes? Meaning, the desired behavior would be:\n<img width=\"784\" height=\"108\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/0e0468c1-aba4-4a37-8ea3-8aa2f2082c2c\" />\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-11-04T18:30:58Z",
+  "pr_title": "fix: use forward slashes in path completions",
+  "merged_at": "2026-11-05T01:33:12Z",
+  "base_sha": "c48eeb300e51a67fa56e37bd40175c409bd77ca3",
+  "merge_commit_sha": "e051e22b4adae2ce4d308341d5fc43fd5a117137",
+  "test_files": [
+   "tests/_runtime/test_complete.py"
+  ],
+  "source_files": [
+   "marimo/_runtime/complete.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.test_complete::test_get_completion_option_normalizes_backslash_without_type",
+   "tests._runtime.test_complete::test_path_completion_uses_forward_slash_for_directories"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9474,
+  "issue": 9466,
+  "issue_title": "Rerun mpl.interactive(fig) cell change the resolution of the figure",
+  "issue_body": "### Describe the bug\n\nThis is the notebook:\n```python\nimport marimo\n\n__generated_with = \"0.23.4\"\napp = marimo.App(width=\"medium\", auto_download=[\"html\"])\n\n\n@app.cell\ndef _():\n    import marimo as mo\n    import matplotlib.pyplot as plt\n    import numpy as np\n\n    return mo, np, plt\n\n\n@app.cell\ndef _(np, plt):\n    fig, ax = plt.subplots(figsize=(5, 5), dpi=100)\n    myobj = ax.plot(np.random.rand(10), np.random.rand(10))[0]\n    return fig, myobj\n\n\n@app.cell\ndef _(fig, mo, myobj, np):\n    myobj.set_data(np.random.rand(10), np.random.rand(10))\n    mo.mpl.interactive(fig)\n    return\n\n\nif __name__ == \"__main__\":\n    app.run()\n```\nEvery time I rerun the last cell, the resolution gets bigger.\n\nPS: my real question is how to properly update the data of an axes while I keep the zoom state. \n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-05-06T21:05:59Z",
+  "pr_title": "fix: prevent mpl figure DPI from compounding on cell rerun",
+  "merged_at": "2026-05-08T00:46:38Z",
+  "base_sha": "546eafac9f3614308fb73a3b2057e051f4b64e76",
+  "merge_commit_sha": "af494df061bd1447c34c5016f6c3396d7b3f6ea5",
+  "test_files": [
+   "tests/_plugins/stateless/test_mpl.py",
+   "tests/_plugins/ui/_impl/test_from_mpl_interactive.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/stateless/mpl/_mpl.py",
+   "marimo/_plugins/ui/_impl/from_mpl_interactive.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.stateless.test_mpl::test_mpl_interactive_subfigure_falls_back_to_png",
+   "tests._plugins.ui._impl.test_from_mpl_interactive.TestDpiPreservationOnRerun::test_dpi_does_not_compound_across_reruns",
+   "tests._plugins.ui._impl.test_from_mpl_interactive.TestMplCleanupHandle::test_dispose_cleans_up_figure_manager",
+   "tests._plugins.ui._impl.test_from_mpl_interactive.TestMplCleanupHandle::test_dispose_closes_comm",
+   "tests._plugins.ui._impl.test_from_mpl_interactive.TestMplCleanupHandle::test_dispose_on_deletion",
+   "tests._plugins.ui._impl.test_from_mpl_interactive.TestMplCleanupHandle::test_dispose_tolerates_manager_errors"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9582,
+  "issue": 9575,
+  "issue_title": "mo.status.progress_bar should use the step property of 'range'",
+  "issue_body": "### Describe the bug\n\nWhen using range with a step attribute in combination with progress bar, we get impossible states.\n\n\n<img width=\"1172\" height=\"211\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/ddf4c502-0e21-470a-89a7-86dad63c9e58\" />\n\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug",
+   "good first issue"
+  ],
+  "issue_created_at": "2026-05-18T11:41:08Z",
+  "pr_title": "fix: keep stepped range progress totals aligned",
+  "merged_at": "2026-06-01T15:51:52Z",
+  "base_sha": "cbde228871b0eedfb330707f75c3d3c3bd6ce817",
+  "merge_commit_sha": "b5bdd95a7bfd6a85cd44f34eed376f5418a9a102",
+  "test_files": [
+   "tests/_plugins/stateless/status/test_progress.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/stateless/status/_progress.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.stateless.status.test_progress::test_progress_with_stepped_range_without_total"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ }
+]
