@@ -1,0 +1,1050 @@
+[
+ {
+  "pr": 9594,
+  "issue": 9576,
+  "issue_title": "Enums in table and pd.DataFrame does not display properly",
+  "issue_body": "### Describe the bug\n\nIf I have a table where the values is an enum, the enum values displays as \n\n<img width=\"1029\" height=\"909\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/23902048-ae7e-4d90-864b-360012b73f7d\" />\n\n\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-05-18T12:52:08Z",
+  "pr_title": "fix(output): render Enum members as str in JSON serializer",
+  "merged_at": "2026-05-19T02:17:38Z",
+  "base_sha": "ccc93b8c2abc415d6bb1101727bfd22cbc81e969",
+  "merge_commit_sha": "9b1f94ac6e8cbed3f275ae010cf1c53aa4fbbbf7",
+  "test_files": [
+   "tests/_plugins/core/test_json_encoder.py"
+  ],
+  "source_files": [
+   "marimo/_messaging/msgspec_encoder.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.core.test_json_encoder::test_enum_via_sanitize_json_bigint"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9969,
+  "issue": 9963,
+  "issue_title": "Deepseek provider",
+  "issue_body": "### Describe the bug\n\nWhen I wanted to define Deepseek as a custom provider, Marimo says \"A provider with this name already exists.\"\nI changed OpenAI base url to deepseek and it's working but I face this error in chatting with deepseek sometimes in agentic mode and it doesn't allow it to finish a chat!\nThis is the error:\nstatus_code: 400, model_name: deepseek-v4-flash, body: {'message': 'The `reasoning_content` in the thinking mode must be passed back to the API.', 'type': 'invalid_request_error', 'param': None, 'code': 'invalid_request_error'}\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-23T08:47:53Z",
+  "pr_title": "fix(ai): allow DeepSeek custom provider configuration",
+  "merged_at": "2026-06-23T18:00:59Z",
+  "base_sha": "ea00c8519625408518ef5386f819f3067fdca85b",
+  "merge_commit_sha": "5d24a895648ab6a8fb4516eceb6876b1b6f9da9c",
+  "test_files": [
+   "tests/test_tracer.py"
+  ],
+  "source_files": [
+   "marimo/_tracer.py"
+  ],
+  "fail_to_pass": [
+   "tests.test_tracer.TestInstrumentAI::test_instruments_when_pydantic_ai_installed"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9503,
+  "issue": 9495,
+  "issue_title": "Proxy non-root URL does not work anymore",
+  "issue_body": "### Describe the bug\n\nPR  #9254 broke proxy URL parsing for non-root URLs\n\nI'm starting marimo behind jupyter lab proxy server.\n\n```\nuv run marimo edit --proxy $user-$NOTEBOOK_ID.$PROXY_HOST/proxy/2718/\n```\nTrailing `/` is important, without it jupyter lab proxy does not work.\n\nmarimo <=0.23.1\n\nEverything works as expected\n\n```\n      \u279c  URL: http://example.net/proxy/2718/?access_token=<TOKEN>\n```\nWhen I click on the link - marimo opens\n\nmarimo >0.23.1\n\nThis URL is generated:\n\n```\n\u279c  URL: https://example.net?access_token=<TOKEN>\n```\nNote that the url is gone after the domain name.\n\n\nI tried adding base-url - it does not work\n\n\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug",
+   "regression"
+  ],
+  "issue_created_at": "2026-05-11T13:34:17Z",
+  "pr_title": "fix: restore --proxy for base_url",
+  "merged_at": "2026-05-11T20:30:02Z",
+  "base_sha": "c490624bec97265c03775e3d69c7c5d9d0ee5b3e",
+  "merge_commit_sha": "cd08aaf23833f4f1febfa3d98b17fe9d6bfc7c89",
+  "test_files": [
+   "tests/_server/test_startup_url.py"
+  ],
+  "source_files": [
+   "marimo/_cli/cli.py",
+   "marimo/_cli/cli_validators.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.test_startup_url::test_check_proxy_base_url_normalizes_trailing_slash",
+   "tests._server.test_startup_url::test_cli_accepts_proxy_path_matching_base_url",
+   "tests._server.test_startup_url::test_cli_accepts_proxy_without_path_and_explicit_base_url",
+   "tests._server.test_startup_url::test_cli_errors_when_proxy_path_conflicts_with_base_url",
+   "tests._server.test_startup_url::test_cli_tutorial_routes_proxy_path_to_base_url",
+   "tests._server.test_startup_url::test_resolve_proxy[-2972-127.0.0.1-2972-127.0.0.1]",
+   "tests._server.test_startup_url::test_resolve_proxy[:8080-2972-0.0.0.0-8080-0.0.0.0]",
+   "tests._server.test_startup_url::test_resolve_proxy[None-2972-127.0.0.1-2972-127.0.0.1]",
+   "tests._server.test_startup_url::test_resolve_proxy[[2001:db8::1]:8080-2972-127.0.0.1-8080-2001:db8::1]",
+   "tests._server.test_startup_url::test_resolve_proxy[example.com-2972-127.0.0.1-80-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[example.com:8080-2972-127.0.0.1-8080-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[http://example.com-2972-127.0.0.1-80-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[http://example.com:8080-2972-127.0.0.1-8080-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[https://example.com-2972-127.0.0.1-443-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[https://example.com:8443-2972-127.0.0.1-8443-example.com]",
+   "tests._server.test_startup_url::test_startup_url_getnameinfo_failure",
+   "tests._server.test_startup_url::test_startup_url_ipv6[0.0.0.0-http://0.0.0.0:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[127.0.0.1-http://localhost:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[2001:0db8:85a3:0000:0000:8a2e:0370:7334-http://[2001:0db8:85a3:0000:0000:8a2e:0370:7334]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[2001:db8::1-http://[2001:db8::1]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[::-http://[::]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[::1-http://localhost:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[[fd00::cafe]-http://[fd00::cafe]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[[fe80::1%lo0]-http://[fe80::1]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[fd00::cafe-http://[fd00::cafe]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6[fe80::1%eth0-http://[fe80::1]:2718/]",
+   "tests._server.test_startup_url::test_startup_url_ipv6_with_token",
+   "tests._server.test_startup_url::test_startup_url_proxy_path_equivalent_to_explicit_base_url",
+   "tests._server.test_startup_url::test_startup_url_proxy_with_non_default_port_preserves_path"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11321,
+  "issue": 11310,
+  "issue_title": "Language server cant be enabled although globally available on PATH",
+  "issue_body": "I tried to enable `ty` LSP, which I have globally available through `uv tool install ty`, but marimo complains with:\n```\nty is not available in your current environment. Please install ty in your environment.\n```\nIt doesn't make sense to me to install `ty` all over the place, for each notebook",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-10-18T21:20:02Z",
+  "pr_title": "fix: detect ty language server on PATH",
+  "merged_at": "2026-10-19T18:42:40Z",
+  "base_sha": "59806299b020b3ac8f3e20b3d389e209afe3366c",
+  "merge_commit_sha": "41234934e24436fb0e03fc19705019d94d04a4a5",
+  "test_files": [
+   "tests/_messaging/test_notifications.py",
+   "tests/_server/test_lsp.py"
+  ],
+  "source_files": [
+   "marimo/_messaging/notification.py",
+   "marimo/_server/lsp.py"
+  ],
+  "fail_to_pass": [
+   "tests._messaging.test_notifications::test_ty_capability[True-False]",
+   "tests._server.test_lsp::test_ty_server_availability[False-True-False]",
+   "tests._server.test_lsp::test_ty_server_availability[True-True-False]",
+   "tests._server.test_lsp::test_ty_server_missing_binary",
+   "tests._server.test_lsp::test_ty_server_starts_with_binary_on_path"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9799,
+  "issue": 9424,
+  "issue_title": "mo.download filename not updated on remote server when text input not committed (Enter not pressed)",
+  "issue_body": "## Describe the bug\n\nWhen using `mo.ui.text` with `on_change` + `mo.state` to drive the `filename` parameter of `mo.download`, the filename used at download time is stale on a **remote** server if the user hasn't pressed Enter/Tab before clicking Download. Works correctly on localhost.\n\n### Root cause\n\n`mo.download` renders an `<a href=\"data:...\">` element with the filename baked in at render time. With `debounce=False`, each keystroke sends an update to the server, but on a remote server the network round-trip (50\u2013200ms) means the state update + cell re-render hasn't completed by the time the user's click is processed. On localhost (< 1ms round-trip) the re-render completes in time, so the bug doesn't manifest.\n\n### Workaround request\n\nSupport a `filename` callable on `mo.download`, evaluated lazily at click time (like `data` already supports):\n\n```python\nmo.download(\n    data=lambda: excel_bytes,\n    filename=lambda: get_filename(),  # evaluated at click, not at render\n)\n```\n\n## Will you submit a PR?\n\n- [ ] Yes\n\n## Environment\n\n<details>\n\n```\n{\n  \"marimo\": \"0.20.2\",\n  \"OS\": \"Darwin\",\n  \"OS Version\": \"25.3.0\",\n  \"Processor\": \"arm\",\n  \"Python Version\": \"3.12.11\"\n}\n```\n\n</details>\n\n## Code to reproduce\n\n```python\n# /// script\n# requires-python = \">=3.12\"\n# dependencies = [\"marimo\"]\n# ///\n\nimport marimo as mo\n\napp = mo.App()\n\n@app.cell\ndef _():\n    get_filename, set_filename = mo.state(\"default.xlsx\")\n    filename_input = mo.ui.text(value=\"default.xlsx\", on_change=set_filename, debounce=False)\n    return get_filename, set_filename, filename_input\n\n@app.cell\ndef _(get_filename, filename_input):\n    download_btn = mo.download(\n        data=b\"hello world\",\n        filename=get_filename(),\n        label=\"Download\",\n    )\n    return (download_btn,)\n\n@app.cell\ndef _(filename_input, download_btn):\n    import marimo as mo\n    mo.vstack([filename_input, download_btn])\n```\n\n**Steps (on remote server only):**\n1. Type a new filename (e.g. `my_file.xlsx`)\n2. Click **Download** without pressing Enter\n\n**Expected:** file downloads as `my_file.xlsx`\n**Actual:** file downloads as `default.xlsx`",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-04-29T07:35:11Z",
+  "pr_title": "fix(download): allow lazy (callable) filename",
+  "merged_at": "2026-06-06T07:17:55Z",
+  "base_sha": "5207529cc1f67dc0e663510455a7b08d725ecf10",
+  "merge_commit_sha": "9bcf78bc6188f6f64bdd1fca6f72a4fea0e58517",
+  "test_files": [
+   "tests/_plugins/test_download.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/stateless/download.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.test_download::test_download_lazy_filename",
+   "tests._plugins.test_download::test_download_lazy_filename_eager_data_reuses_href",
+   "tests._plugins.test_download::test_download_lazy_filename_evaluated_at_call",
+   "tests._plugins.test_download::test_download_lazy_filename_with_lazy_data"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10295,
+  "issue": 9421,
+  "issue_title": "Export to pdf truncates code cells",
+  "issue_body": "### Describe the bug\n\nWhen I export a notebook to pdf from the command line (\n  uv run marimo export pdf\n), the output includes the code cells as desired, but longer lines are truncated. Can we change the font size or margins during export to avoid this? Alternatively, perhaps the lines could be wrapped.\n\nWhen I try to print to pdf from inside the Chrome browser, the code blocks don't print at all, which is unfortunate for my use case.\n\nSeparately, it would be nice if there was a way to expand all accordions so that I get a \"full\" printout. Generally, I seem to be looking for a way to reach under the hood and control the export functionality in more detail. If there's some section of the code that controls this, I'd be happy to poke around a little; I understand that rolling out a more flexible UI for general use could be a lot of work.\n\nThe background here is that I'm really enjoying marimo and finding that it gets us very close to self-documenting code. The pdf would be a way of archiving or distributing snapshots without environment dependence.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-28T23:07:05Z",
+  "pr_title": "fix(export): wrap long code lines in WebPDF export",
+  "merged_at": "2026-07-28T07:04:21Z",
+  "base_sha": "bbed51219286ae81f08101c70ad85608b309fffb",
+  "merge_commit_sha": "909526250cfc40f1eab9106ae8341d57ec8c391c",
+  "test_files": [
+   "tests/_export/test_exporter.py"
+  ],
+  "source_files": [
+   "marimo/_export/exporter.py"
+  ],
+  "fail_to_pass": [
+   "tests._export.test_exporter.TestPDFExport::test_webpdf_inlines_code_wrapping_css"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 10165,
+  "issue": 9801,
+  "issue_title": "Unable to import pillow/PIL",
+  "issue_body": "### Describe the bug\n\nRecently I've been working with pillow/PIL and I've run into a weird behavior. For reference, here is a quick rundown of what my code does:\n\n1. Import `marimo`, `PIL`, and a few other libraries.\n2. Add an image selection area with `mo.ui.file`.\n3. Run `PIL.Image.open` on the selected image.\n\nStep 3 is where the first problem occurs. When I run my notebook in a sandboxed environment, it lists pillow in the dependencies, and seems to install it. ~~`import PIL` does not fail~~ (correction: when pillow is manually removed from the dependencies, marimo offers to install `Pillow` and `pillow`. When that dialogue is accepted, `PIL` does not fail to import, and `pillow` does fail (more on that in a second)). But when I reach step three, I get an error stating that \"module 'PIL' has no attribute 'Image'\". \n\nThis is where the second strange behavior comes in. To fix the above error, I need to:\n1. Import `pillow` instead of `PIL`, \n2. Get an error saying that `pillow` is not installed (even though it is both in the dependencies list *and* manually installed,\n3. And finally, import `PIL` instead of `pillow`.\n\nThen everything works beautifully! \n\nI suspect that this behavior might have something to do with PIL and pillow *technically* being different libraries/ the weirdness of how they are related. I have no idea why it offers to install both `Pillow` and `pillow`, though. It's not fatal, but it is irritating that I have to go through this process *every* time I reopen that particular notebook.\n\n<img width=\"1393\" height=\"462\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/d97f0056-59e9-4611-9ced-af3eb58c4b50\" />\n<img width=\"500\" height=\"242\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/e509fb3a-a45e-4634-be65-8b89d2408900\" />\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-06T00:51:29Z",
+  "pr_title": "fix: resolve normalized package names to their module",
+  "merged_at": "2026-07-15T18:20:02Z",
+  "base_sha": "ad738eafbffaec1964e0cac87f418a154df4428d",
+  "merge_commit_sha": "e5bef92ff04829fd9efa86c2107594ac75e0d722",
+  "test_files": [
+   "tests/_runtime/packages/test_pypi_package_manager.py"
+  ],
+  "source_files": [
+   "marimo/_runtime/packages/package_manager.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.packages.test_pypi_package_manager::test_package_to_module_is_normalized"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10341,
+  "issue": 10338,
+  "issue_title": "Tables names in \"\" with a - are not handled properly",
+  "issue_body": "### Describe the bug\n\nWhen you use \"\" with a table which has a - in the name, the following error message is printed in the marimo console: \n\n```txt\n[W 260726 21:56:47 runtime:1012] Failed to drop table manual-holdings: Parser Error: syntax error at or near \"-\"\n\n    LINE 1: DROP TABLE IF EXISTS memory.main.manual-holdings\n                                                   ^\n```\n\nThe DB is DuckDB\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-26T16:32:57Z",
+  "pr_title": "fix(runtime): quote DuckDB identifiers when dropping in-memory tables",
+  "merged_at": "2026-07-28T04:17:12Z",
+  "base_sha": "f514eddcf62a5d48b1bc6fab8d32d8418c60fff3",
+  "merge_commit_sha": "f5359203b31148edc2c46f3f1c5bfbd0d5033890",
+  "test_files": [
+   "tests/_runtime/test_runtime.py"
+  ],
+  "source_files": [
+   "marimo/_runtime/runtime.py"
+  ],
+  "fail_to_pass": [
+   "tests._runtime.test_runtime.TestSQL::test_sql_table_with_special_char_name_is_dropped"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9812,
+  "issue": 9807,
+  "issue_title": "mo.video content should not be included inline + weird accordion behaviour",
+  "issue_body": "### Describe the bug\n\nWhen trying to use `mo.video` on a slightly large video, I get `Your output is too large`  after 5s of waiting time.\n\nI was surprised because both `audio` and `image` store the files as assets and return an url, which is more sensible.\n\nIf that's normal behavior, then it would be really valuable to serve assets in a specific directory with a marimo option.\n\n<img width=\"1321\" height=\"766\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/069d645c-a381-4416-9ead-d483c99cddf0\" />\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-07T12:15:30Z",
+  "pr_title": "fix(video): store video sources as virtual files instead of inlining",
+  "merged_at": "2026-06-08T17:34:25Z",
+  "base_sha": "82043d195c35a2a504e98fdf036602c9a21eb66b",
+  "merge_commit_sha": "370dc0a28f0cea948daecf4013d474262ff9b80f",
+  "test_files": [
+   "tests/_plugins/stateless/test_video.py"
+  ],
+  "source_files": [
+   "marimo/_output/data/data.py",
+   "marimo/_plugins/stateless/video.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.stateless.test_video::test_video_bytes",
+   "tests._plugins.stateless.test_video::test_video_bytes_io",
+   "tests._plugins.stateless.test_video::test_video_local_file"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9254,
+  "issue": 9250,
+  "issue_title": "`--proxy` with a full URL crashes marimo at startup: `ValueError: Invalid IPv6 URL`",
+  "issue_body": "## Summary\n\nLaunching marimo with `--proxy <scheme://host>` fails immediately at startup. Bare hostnames and `host:port` work.\n\n## Repro\n\n```\nmarimo edit --host 0.0.0.0 --port 2972 --token-password hunter2 --sandbox \\\n    --proxy https://example.com /workspace\n```\n\n```\nFile \".../marimo/_server/api/lifespans.py\", line 168, in logging\n    print_startup(...)\nFile \".../marimo/_server/print.py\", line 48, in print_startup\n    print_tabbed(f\"{_utf8('\u279c')}  {green('URL')}: {_colorized_url(url)}\")\nFile \".../marimo/_server/print.py\", line 117, in _colorized_url\n    url = urlparse(url_string)\nFile \".../python3.13/urllib/parse.py\", line 397, in urlparse\n    splitresult = urlsplit(url, scheme, allow_fragments)\nFile \".../python3.13/urllib/parse.py\", line 516, in urlsplit\n    raise ValueError(\"Invalid IPv6 URL\")\nValueError: Invalid IPv6 URL\nERROR:    Application startup failed. Exiting.\n```\n\n## Works when\n\n- `--proxy example.com` (bare hostname)\n- `--proxy example.com:443` (host:port)\n\n## Suspected cause\n\n`_colorized_url` in `_server/print.py:117` appears to wrap the URL as IPv6 (`[host]:port`) before calling `urlparse`. When the input already contains `://`, urlparse rejects the bracketed authority.\n\n## Environment\n\nmarimo 0.23.1, Python 3.13.13.",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-04-17T20:30:54Z",
+  "pr_title": "fix: use urlparse instead of regex for proxy determination",
+  "merged_at": "2026-04-20T21:06:29Z",
+  "base_sha": "1faa7c4184335a4dcdb7ab1c2935ca73c4fb302c",
+  "merge_commit_sha": "aba1814ad8c8ca13946c03ecabbb99e20950ace5",
+  "test_files": [
+   "tests/_server/test_startup_url.py"
+  ],
+  "source_files": [
+   "marimo/_server/start.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.test_startup_url::test_resolve_proxy[[2001:db8::1]:8080-2972-127.0.0.1-8080-2001:db8::1]",
+   "tests._server.test_startup_url::test_resolve_proxy[http://example.com-2972-127.0.0.1-80-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[http://example.com:8080-2972-127.0.0.1-8080-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[https://example.com-2972-127.0.0.1-443-example.com]",
+   "tests._server.test_startup_url::test_resolve_proxy[https://example.com:8443-2972-127.0.0.1-8443-example.com]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10042,
+  "issue": 10039,
+  "issue_title": "Saving removes decorators",
+  "issue_body": "### Describe the bug\n\nIn certain conditions, parts of the user's code are deleted.\n\nRepro instructions:\n\n* Run `marimo edit --watch`\n* Create a new notebook\n* Create a setup cell with `import dataclasses`\n* Create a new cell with the following contents:\n\n```Python\n@dataclasses.dataclass\nclass Test:\n    name: str\n    age: int\n```\n\n* Save the notebook\n\nBug: The `@dataclasses.dataclass` line disappears!\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-01T09:39:37Z",
+  "pr_title": "bug: formatting of exposed classes preserves class decorators",
+  "merged_at": "2026-07-01T17:00:51Z",
+  "base_sha": "bcb063b0910e4a3e98cfa3cf90d8a4b3706e0bc0",
+  "merge_commit_sha": "3b2f21a540cc6bd3f8895c9963cd7ed22186a805",
+  "test_files": [
+   "tests/_utils/test_formatter.py"
+  ],
+  "source_files": [
+   "marimo/_ast/parse.py"
+  ],
+  "fail_to_pass": [
+   "tests._utils.test_formatter.TestRuffFormatter::test_ruff_formatter_preserves_class_decorator"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9506,
+  "issue": 9378,
+  "issue_title": "Named Polars DataFrames with deeply nested struct columns become extremely slow when registered as datasets",
+  "issue_body": "## Summary\n\nA Polars `DataFrame` with a deeply nested `Struct/List` column renders fine when displayed directly in a marimo cell. However, if the same dataframe is assigned to a normal top-level variable like `x`, marimo becomes progressively slower as nesting depth increases. If the dataframe is assigned to an underscore-prefixed variable like `_x`, the slowdown does not occur.\n\nThis suggests the issue is in marimo's handling of exported variables / dataset registration rather than Polars display itself.\n\n## Related warning / preview behavior\n\nOnce the dataframe is registered as a dataset, previewing the nested payload column also attempts chart generation and logs warnings like:\n\n```\n[W ... preview_column:113] Failed to get chart for column payload in table x\nValueError: Unexpected DtypeKind: Struct(...)\n```\n\nThis looks like a second issue:\n\n- nested / unknown column types should probably skip chart generation early\n\n## Suspected root cause\n\nThe expensive path appears to be recursive sample-value serialization for dataset metadata.\n\n`get_sample_values()` recursively stringifies nested Python list/dict values without a depth cap, which becomes pathological for recursive struct/list payloads.\n\n## Notes\n\nI validated a local patch that:\n\n- caps nested sample serialization depth\n- skips chart generation for unknown nested column types\n\nThat removes the pathological slowdown in my local tests, but I\u2019m filing this issue first\nbecause the performance regression itself seems worth discussing independently of the\nexact fix.\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-04-24T20:51:37Z",
+  "pr_title": "fix(datasets): avoid exponential blow-up of nested struct sample values",
+  "merged_at": "2026-05-11T20:29:56Z",
+  "base_sha": "af0556cb4d58e72b849674b13dc086e8951261b0",
+  "merge_commit_sha": "0eecccd369c4f81250b2f3adc1e1647a7e8e23c6",
+  "test_files": [
+   "tests/_plugins/ui/_impl/tables/test_narwhals.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/tables/narwhals_table.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.tables.test_narwhals::test_get_sample_values_nested_struct_is_bounded",
+   "tests._plugins.ui._impl.tables.test_narwhals::test_get_sample_values_nested_struct_is_json"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 9164,
+  "issue": 4821,
+  "issue_title": "Warnings disappear after subsequent cell run",
+  "issue_body": "### Describe the bug\n\nSteps to reproduce\n- run a cell that emits a warning. E.g., `import warnings; warnings.warn(\"msg\", Warning)`\n- note the presence of the warning in the output\n- run the cell again\n- the warning is now gone\n\nThe warning should persist\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2025-05-06T11:35:45Z",
+  "pr_title": "fix: flush console output buffer before marking cell idle",
+  "merged_at": "2026-04-24T14:34:51Z",
+  "base_sha": "76cc73b0638f45a1bd6194cabcc2e18c1615ec17",
+  "merge_commit_sha": "f0187ea5c2b43014b525c0a57baa1b324674b341",
+  "test_files": [
+   "tests/_messaging/test_console_output_worker.py"
+  ],
+  "source_files": [
+   "marimo/_messaging/console_output_worker.py",
+   "marimo/_messaging/streams.py",
+   "marimo/_messaging/types.py",
+   "marimo/_runtime/runner/hooks_post_execution.py"
+  ],
+  "fail_to_pass": [
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_add_output_to_buffer_merge",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_add_output_to_buffer_new_cell",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_add_output_to_buffer_no_merge",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_buffered_writer_basic",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_buffered_writer_flush_marker_flushes_immediately",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_buffered_writer_flush_marker_on_empty_queue",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_buffered_writer_multiple_messages",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_can_merge_outputs",
+   "tests._messaging.test_console_output_worker.TestConsoleOutputWorker::test_write_console_output"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11015,
+  "issue": 11004,
+  "issue_title": "Openstreetmap tiles not displayed in marimo",
+  "issue_body": "### Describe the bug\n\nWhen using geopandas to draw a map, Open street Map tiles are not being downloaded and return 403 tiles (cf : https://wiki.openstreetmap.org/wiki/Blocked_tiles)\nBy running the same code on jupyter (same browser) tiles are shown on jupyter and appear on marimo once downloaded/cached by jupyter.\nZooming in/out in marimo un-downloaded tiles are stilll displayed as 403, (unless already cached by jupyter)\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-28T15:22:06Z",
+  "pr_title": "fix: send origin referrer on cross-origin requests from notebook pages",
+  "merged_at": "2026-09-29T15:00:48Z",
+  "base_sha": "8343991621053d7253e6870a78cba6d0d0648dbd",
+  "merge_commit_sha": "1485868e922ae39a5fb40b8c264dd3785c6bfa64",
+  "test_files": [
+   "tests/_server/api/endpoints/test_assets.py"
+  ],
+  "source_files": [
+   "marimo/_server/api/endpoints/assets.py"
+  ],
+  "fail_to_pass": [
+   "tests._server.api.endpoints.test_assets::test_index_strips_access_token_query_param"
+  ],
+  "groups": [
+   "test",
+   "test-optional"
+  ],
+  "verdict": "partial"
+ },
+ {
+  "pr": 11746,
+  "issue": 11610,
+  "issue_title": "REST cache misses for valid cache names containing spaces",
+  "issue_body": "### Describe the bug\n\n### Description\n\n`JsonLoader` accepts cache names containing spaces, but `RestStore` constructs request URLs without encoding those spaces.\n\nAs a result, a valid cache name can produce a silent cache miss, while strict reads raise `InvalidURL`.\n\n### Reproduction\n\nTested against marimo `main` at `c30e5fbc75b4`.\n\nUsing `JsonLoader`, `RestStore`, and a local HTTP server:\n\n```text\nname=\"my_cache\"\n  \u2192 cache restores successfully\n\nname=\"my cache\"\n  \u2192 cache returns None\n  \u2192 HEAD reports a miss\n  \u2192 strict read raises InvalidURL\n  \u2192 request never reaches the HTTP server\n```\n\nExplicitly encoding the path as `my%20cache/P_repro.json` allows the server to return the cached data successfully.\n\n### Expected behavior\n\nValid cache names containing spaces should work with REST-backed caching, with the server receiving a properly URL-encoded path.\n\n### Proposed scope\n\nEncode logical cache-key paths when constructing REST URLs, preserving hierarchy separators and existing behavior for ordinary keys.\n\nAdd regression coverage for GET, HEAD, strict reads, and PUT, without changing cache formats, hashing, or runtime behavior.\n\n### Maintainer question\n\nWould URL-encoding cache-key paths at the `RestStore` boundary be the intended behavior? In particular, should already-escaped keys be treated as logical names rather than pre-encoded URL paths?\n\nIf this approach is appropriate, I'd be happy to prepare a focused fix with regression tests.\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-11-03T15:12:05Z",
+  "pr_title": "fix(cache): percent-encode REST store cache keys",
+  "merged_at": "2026-11-06T23:06:52Z",
+  "base_sha": "0c2c0d7fb3e5a0957e5f480bb1d3fca18da23d49",
+  "merge_commit_sha": "be94c6f5a8f1ec07b6230ac6733eb1e83514a535",
+  "test_files": [
+   "tests/_save/stores/test_rest.py"
+  ],
+  "source_files": [
+   "marimo/_save/stores/rest.py"
+  ],
+  "fail_to_pass": [
+   "tests._save.stores.test_rest::test_json_loader_restores_cache_name_with_space",
+   "tests._save.stores.test_rest::test_project_id_prefix_is_not_encoded",
+   "tests._save.stores.test_rest::test_round_trip_encodes_key_path[caf\\xe9/P_repro.json-/caf%C3%A9/P_repro.json]",
+   "tests._save.stores.test_rest::test_round_trip_encodes_key_path[my cache/P_repro.json-/my%20cache/P_repro.json]",
+   "tests._save.stores.test_rest::test_round_trip_encodes_key_path[my%20cache/P_repro.json-/my%2520cache/P_repro.json]",
+   "tests._save.stores.test_rest::test_round_trip_encodes_key_path[my?cache#name/P_repro.json-/my%3Fcache%23name/P_repro.json]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11197,
+  "issue": 11175,
+  "issue_title": "Sorting plain-Python tables with unequal column lengths drops rows or raises IndexError",
+  "issue_body": "### Describe the bug\n\n`mo.ui.table` supports plain-Python column data with unequal lengths: its initial response pads absent values with null and counts the longest column. Sorting the same data can omit rows or raise `IndexError`.\n\nOn main `baddf23e92360b245f3c195f65ab6eeefe088383`, `{\"a\": [2], \"b\": [10, 20]}` initially returns two rows. Sorting by `a` returns only `[{\"a\": 2, \"b\": 10}]` with `total_rows=1`. With `{\"a\": [], \"b\": [10, 20]}`, sorting by `b` returns zero rows. With `{\"a\": [2, 1], \"b\": [10]}`, sorting by `a` raises `IndexError`.\n\nExpected: sorting preserves the rows, treats absent values like explicit `None`, and retains the column-oriented return format. The original input is unchanged; this concerns the sorted result.\n\nThe normalization and row-count coverage from #9258 already accepts this input. The sorting path still derives the index count from the first column and indexes shorter columns directly. Padding columns explicitly with `None` works around it.\n\n### Will you submit a PR?\n\n- [x] Yes, if a narrowly scoped sorting fix and regressions would be welcome. A local candidate preserves existing None-last, stable multi-column sorting, mixed-type fallback, and non-mutating behavior. No public API, dependency, or frontend changes are proposed. Please confirm the scope before I open a draft PR.\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [],
+  "issue_created_at": "2026-10-11T11:27:06Z",
+  "pr_title": "fix(table): preserve rows when sorting unequal-length columns",
+  "merged_at": "2026-10-19T07:30:03Z",
+  "base_sha": "feaf0b2464be52fb43005d8622708d0af89cf645",
+  "merge_commit_sha": "84e55c42595a44c733c7774b3d19c468a5f36314",
+  "test_files": [
+   "tests/_plugins/ui/_impl/tables/test_default_table.py",
+   "tests/_plugins/ui/_impl/test_table.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_impl/tables/default_table.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data0-by0-expected0]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data1-by1-expected1]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data2-by2-expected2]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data3-by3-expected3]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data4-by4-expected4]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data5-by5-expected5]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data7-by7-expected7]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data8-by8-expected8]",
+   "tests._plugins.ui._impl.tables.test_default_table::test_sort_mismatched_column_lengths[data9-by9-expected9]",
+   "tests._plugins.ui._impl.test_table::test_search_sort_mismatched_columns_with_pagination[False]",
+   "tests._plugins.ui._impl.test_table::test_search_sort_mismatched_columns_with_pagination[True]"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10239,
+  "issue": 10238,
+  "issue_title": "Pydantic-AI tracing marks deferred frontend tools as errors at the supported dependency floor",
+  "issue_body": "### Describe the bug\n\nMarimo supports `pydantic-ai-slim>=1.107.0,<3.0.0`, but the current AI tracing setup does not specify which instrumentation version should be used:\n\n```python\nAgent.instrument_all(\n    InstrumentationSettings(tracer_provider=provider)\n)\n```\n\nBecause of this, the tracing behavior changes depending on the installed Pydantic-AI version.\n\nIn Pydantic-AI 1.107.0, `InstrumentationSettings` defaults to version 2. When a Marimo frontend tool raises `CallDeferred`, the tool is deferred correctly and the agent returns `DeferredToolRequests`. However, OpenTelemetry records the tool span as an error:\n\n```text\nspan: running tool\nstatus: ERROR\nexception: pydantic_ai.exceptions.CallDeferred\n```\n\nIn this case, `CallDeferred` is not an actual failure. Marimo's `form_toolsets()` intentionally raises it when a tool needs to be handled by the frontend.\n\nWhen version 5 is used, the same tool call is recorded correctly:\n\n```text\nspan: execute_tool frontend_tool\nstatus: UNSET\nexception events: none\n```\n\nThe agent still returns the same `DeferredToolRequests` result. The only difference is that normal frontend-tool behavior is no longer reported as an error.\n\nI reproduced this on current `main` using:\n\n- Marimo's `form_toolsets()` implementation;\n- a `ToolDefinition` with `source=\"frontend\"`;\n- a Pydantic-AI `FunctionModel`;\n- Marimo's current `_instrument_ai()` setup;\n- an in-memory OpenTelemetry span exporter.\n\nNo API keys or external services were needed.\n\nThese were the results across the supported dependency range:\n\n| Pydantic-AI version | Instrumentation version used by current Marimo | Result |\n| --- | ---: | --- |\n| `1.107.0` | 2 | `CallDeferred` creates an `ERROR` tool span |\n| `1.107.0` with `version=5` | 5 | The tool span remains `UNSET` with no exception event |\n| `2.9.0` | 5 by default | Correct behavior |\n\nThis behavior was previously handled in #9969, which passed `version=5` and added a test assertion for it. The version argument and test assertion were later removed in #9973 as part of the Pydantic-AI v2 support changes.\n\nBoth Pydantic-AI 1.107.0 and 2.9.0 accept `version=5`, so selecting version 5 works across Marimo's currently supported dependency range.\n\nI would expect deferred frontend tools to remain normal control flow and not appear as application errors, regardless of which supported Pydantic-AI version is installed.\n\nA small fix would be to restore `version=5`:\n\n```python\nAgent.instrument_all(\n    InstrumentationSettings(\n        tracer_provider=provider,\n        version=5,\n    )\n)\n```\n\nThe regression test should also check that Marimo passes `version=5` when constructing `InstrumentationSettings`. Only checking `settings.version` would not catch the problem with newer Pydantic-AI versions because version 5 is already their default.\n\nI searched the open issues and pull requests for `CallDeferred`, `ApprovalRequired`, `InstrumentationSettings`, instrumentation version 5, and related AI tracing errors, but I did not find another report for this behavior.\n\nI would be happy to submit the fix and regression test if this approach looks good.\n\n### Will you submit a PR?\n\n- [x] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-07-19T17:34:16Z",
+  "pr_title": "fix: pin pydantic-ai instrumentation version",
+  "merged_at": "2026-07-21T14:51:43Z",
+  "base_sha": "d08b1c1256c8268144c7894a188b83f374e0c97f",
+  "merge_commit_sha": "6e18b32c6861e20c03b96b308b941f05cf5ab144",
+  "test_files": [
+   "tests/test_tracer.py"
+  ],
+  "source_files": [
+   "marimo/_tracer.py"
+  ],
+  "fail_to_pass": [
+   "tests.test_tracer.TestInstrumentAI::test_instruments_when_pydantic_ai_installed"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 10135,
+  "issue": 9763,
+  "issue_title": "Sporadic \"could not find function given request\" in mo.ui.table",
+  "issue_body": "### Describe the bug\n\nDuring the interaction with marimo tables in app mode, there are sporadic issues with any of the following:\n- switching pages\n- filtering\n- sorting\n\nThere would be a message like below in a red frame:\n\n```\nCould not find function given request: InvokeFunctionCommand(id=48b59cd5-5626-4264-8e76-c99cf6fee2fd, fn=SFPL-0.calculate_top_k_rows)\n```\n\nThe table cannot be used until the page is refreshed.  Usually it works fine after refresh.\n\nThis has been happening for at least a year.  Sometimes the error comes on the very first attempt to use UI, sometimes not.  Overall, I'd say about 5-10% of the time.  There is no rhyme or reason to it.  Sometimes it's just 20 rows and I can't get to the second page.  I cannot say with confidence if it does or does not happen in edit mode.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-06-02T15:05:28Z",
+  "pr_title": "fix(runtime): prevent stale UI finalizers from deleting live functions",
+  "merged_at": "2026-07-10T20:12:59Z",
+  "base_sha": "f8be7db3e8e388b24f7273266db622a2403feb01",
+  "merge_commit_sha": "86054eca4079d8353bad4e5899af2869ae9da21f",
+  "test_files": [
+   "tests/_plugins/ui/_core/test_registry.py"
+  ],
+  "source_files": [
+   "marimo/_plugins/ui/_core/registry.py"
+  ],
+  "fail_to_pass": [
+   "tests._plugins.ui._core.test_registry::test_finalizer_does_not_delete_functions_from_non_owner_context"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11007,
+  "issue": 11003,
+  "issue_title": "DuckDB connection ignores database, schema, and table auto-discovery config",
+  "issue_body": "### Describe the bug\n\nCurrently, DuckDB connections are ignoring database, schema, and table auto-discovery configuration and always performing introspection.\n\nThis is problematic when a slow remote data source such as a large Iceberg catalog is attached to the DuckDB instance, as the auto-discovery process will also scan the that remote data source before returning control back to the users.\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-09-28T10:28:34Z",
+  "pr_title": "fix(sql): honor DuckDB discovery settings",
+  "merged_at": "2026-10-01T17:04:33Z",
+  "base_sha": "92fca4921a09f96c2cc2ad29c946bcca920614c4",
+  "merge_commit_sha": "c1220e6e125abe092ff16052bcbe932cde3631b5",
+  "test_files": [
+   "tests/_runtime/test_runtime_datasets.py",
+   "tests/_sql/test_duckdb.py",
+   "tests/_sql/test_get_engines.py"
+  ],
+  "source_files": [
+   "marimo/_smoke_tests/sql/duckdb_discovery.py",
+   "marimo/_sql/engines/duckdb.py"
+  ],
+  "fail_to_pass": [
+   "tests._sql.test_duckdb::test_duckdb_batches_column_discovery[False]",
+   "tests._sql.test_duckdb::test_duckdb_batches_column_discovery[True]",
+   "tests._sql.test_duckdb::test_duckdb_deferred_discovery",
+   "tests._sql.test_duckdb::test_duckdb_discovers_schemas_once_for_all_databases",
+   "tests._sql.test_duckdb::test_duckdb_discovery_config[False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_config[True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-False-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-False-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-False-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-True-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-True-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-True-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-auto-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-auto-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[False-auto-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-False-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-False-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-False-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-True-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-True-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-True-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-auto-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-auto-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[True-auto-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-False-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-False-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-False-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-True-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-True-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-True-auto]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-auto-False]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-auto-True]",
+   "tests._sql.test_duckdb::test_duckdb_discovery_depth[auto-auto-auto]",
+   "tests._sql.test_duckdb::test_duckdb_engine_get_databases",
+   "tests._sql.test_duckdb::test_duckdb_engine_get_databases_no_conn",
+   "tests._sql.test_duckdb::test_duckdb_keeps_tables_when_column_discovery_fails[missing]",
+   "tests._sql.test_duckdb::test_duckdb_keeps_tables_when_column_discovery_fails[placeholder]",
+   "tests._sql.test_duckdb::test_duckdb_keeps_tables_when_column_discovery_fails[query]",
+   "tests._sql.test_get_engines::test_get_engines_duckdb_databases"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ },
+ {
+  "pr": 11781,
+  "issue": 11673,
+  "issue_title": "[E 261105 03:41:55 cell_runner:574]",
+  "issue_body": "### Describe the bug\n\n[E 261105 03:41:55 cell_runner:574] marimo encountered an internal error.\n                marimo finished executing a cell, but did not produce\n                a run result.\n    \n                Please copy this message and paste it in a GitHub issue:\n\n#vargas model - holding age fixed \nvarga_model = smf.ols(\"price ~ miles_10k + age\", data=cars).fit()\n_slope = varga_model.params[\"miles_10k\"]\n_low, _high = varga_model.conf_int().loc[\"miles_10k\"]\nprint(f\"each 10,000 miles takes ${-_slope:,.0f} off the price  (95% CI ${-_high:,.0f} to ${-_low:,.0f})\")\nprint(f\"each year of age takes ${-varga_model.params['age']:,.0f} off\")\nprint(f\"p = {varga_model.pvalues['miles_10k']:.1e}, n = {int(varga_model.nobs):,}, \"\n      f\"R\u00b2 = {varga_model.rsquared:.2f}\")\n\n### Will you submit a PR?\n\n- [ ] Yes\n\n",
+  "title_is_fix": true,
+  "mentions_fix_location": false,
+  "labels": [
+   "bug"
+  ],
+  "issue_created_at": "2026-11-05T03:43:14Z",
+  "pr_title": "fix(runtime): keep the user's error when formatting its traceback fails",
+  "merged_at": "2026-11-09T20:03:16Z",
+  "base_sha": "6608ca01e474df073a638de662ee2ab24657791f",
+  "merge_commit_sha": "5447fd39de43e55f0039bb606908f7b410e8cbb7",
+  "test_files": [
+   "tests/_messaging/test_tracebacks.py",
+   "tests/_runtime/test_runtime.py"
+  ],
+  "source_files": [
+   "marimo/_messaging/tracebacks.py",
+   "marimo/_runtime/runner/cell_runner.py",
+   "marimo/_runtime/runner/hooks_post_execution.py"
+  ],
+  "fail_to_pass": [
+   "tests._messaging.test_tracebacks.TestFormatExceptionFallback::test_empty_message_prints_bare_type",
+   "tests._messaging.test_tracebacks.TestFormatExceptionFallback::test_unprintable_message",
+   "tests._messaging.test_tracebacks.TestFormatExceptionMessage::test_empty_message",
+   "tests._messaging.test_tracebacks.TestFormatExceptionMessage::test_message_containing_colon",
+   "tests._messaging.test_tracebacks.TestFormatExceptionMessage::test_name_error_includes_suggestion",
+   "tests._messaging.test_tracebacks.TestFormatExceptionMessage::test_plain_message_unchanged",
+   "tests._messaging.test_tracebacks.TestIsCodeModeRequest::test_empty_url",
+   "tests._messaging.test_tracebacks.TestIsCodeModeRequest::test_execute_endpoint",
+   "tests._messaging.test_tracebacks.TestIsCodeModeRequest::test_no_request_context",
+   "tests._messaging.test_tracebacks.TestIsCodeModeRequest::test_run_endpoint",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_highlight_traceback",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_is_code_highlighting",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_forwarded_in_run_mode_with_show_tracebacks",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_html_for_regular_http_request",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_plain_text_in_code_mode",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_suppressed_in_run_mode",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_to_regular_stderr",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_to_stderr",
+   "tests._messaging.test_tracebacks.TestTracebacks::test_write_traceback_to_stderr_keeps_code",
+   "tests._messaging.test_tracebacks::test_run_mode_tracebacks_omit_full_source[False]",
+   "tests._messaging.test_tracebacks::test_run_mode_tracebacks_omit_full_source[True]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_await_future[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_await_future[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_await_future[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_await_future_complex[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_await_future_complex[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_await_future_complex[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_default_executor[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_default_executor[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_default_executor[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_processpool_executor[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_processpool_executor[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_processpool_executor[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_threadpool_executor[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_threadpool_executor[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_run_in_threadpool_executor[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_toplevel_await_allowed[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_toplevel_await_allowed[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_toplevel_await_allowed[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_toplevel_gather[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_toplevel_gather[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_toplevel_gather[strict_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_wait_for[k]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_wait_for[lazy_kernel]",
+   "tests._runtime.test_runtime.TestAsyncIO::test_wait_for[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_not_stale[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_not_stale[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_not_stale[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_stale[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_stale[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_stale[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_tree[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_tree[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_and_reenable_tree[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_consecutive[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_consecutive[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_consecutive[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_cycle[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_cycle[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_cycle[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_cycle_incremental[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_cycle_incremental[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_cycle_incremental[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_syntax_error[k]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_syntax_error[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_disable_syntax_error[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_enable_cycle_incremental[k]",
+   "tests._runtime.test_runtime.TestDisable::test_enable_cycle_incremental[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_enable_cycle_incremental[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_enable_many_cells_runs_all_stale_cells[k]",
+   "tests._runtime.test_runtime.TestDisable::test_enable_many_cells_runs_all_stale_cells[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_enable_many_cells_runs_all_stale_cells[strict_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_partial_config_update_preserves_disabled[k]",
+   "tests._runtime.test_runtime.TestDisable::test_partial_config_update_preserves_disabled[lazy_kernel]",
+   "tests._runtime.test_runtime.TestDisable::test_partial_config_update_preserves_disabled[strict_kernel]",
+   "tests._runtime.test_runtime.TestErrorHandling::test_cancelled_descendant_captures_own_code",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_captures_source_code[from marimo._runtime.control_flow import MarimoInterrupt; raise MarimoInterrupt()]",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_captures_source_code[raise ValueError('failed snapshot')]",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_captures_source_code[x =]",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_from_non_iterable_eval_locals[mocked_kernel]",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_from_non_iterable_eval_locals[run_mode_kernel]",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_handling",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_handling_in_run_mode",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_handling_in_run_mode_stop",
+   "tests._runtime.test_runtime.TestErrorHandling::test_error_handling_in_run_mode_with_show_tracebacks",
+   "tests._runtime.test_runtime.TestErrorHandling::test_name_error_includes_suggestion",
+   "tests._runtime.test_runtime.TestErrorHandling::test_name_error_private_import_hint",
+   "tests._runtime.test_runtime.TestErrorHandling::test_name_error_private_variable_hint",
+   "tests._runtime.test_runtime.TestExecution::test_break_cycle_error_with_delete[k]",
+   "tests._runtime.test_runtime.TestExecution::test_break_cycle_error_with_delete[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_break_cycle_error_with_delete[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_cell_state_invalidated[k]",
+   "tests._runtime.test_runtime.TestExecution::test_cell_state_invalidated[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_cell_state_invalidated[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_cell_transitioned_to_error_is_not_stale",
+   "tests._runtime.test_runtime.TestExecution::test_cell_transitioned_to_syntax_error_is_not_stale",
+   "tests._runtime.test_runtime.TestExecution::test_child_of_errored_cell_with_error_not_stale[k]",
+   "tests._runtime.test_runtime.TestExecution::test_child_of_errored_cell_with_error_not_stale[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_child_of_errored_cell_with_error_not_stale[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_clear_multiple_definition_error[k]",
+   "tests._runtime.test_runtime.TestExecution::test_clear_multiple_definition_error[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_clear_multiple_definition_error[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_clear_multiple_definition_error_with_delete[k]",
+   "tests._runtime.test_runtime.TestExecution::test_clear_multiple_definition_error_with_delete[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_clear_multiple_definition_error_with_delete[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_creation_with_ui_element_value[k]",
+   "tests._runtime.test_runtime.TestExecution::test_creation_with_ui_element_value[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_creation_with_ui_element_value[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_cycle_error[k]",
+   "tests._runtime.test_runtime.TestExecution::test_cycle_error[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_cycle_error[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_delete_cell_restores_doc[k]",
+   "tests._runtime.test_runtime.TestExecution::test_delete_cell_restores_doc[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_delete_cell_restores_doc[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_delete_nonlocal_incremental_ref_raises_name_error",
+   "tests._runtime.test_runtime.TestExecution::test_delete_nonlocal_multiple_not_ok",
+   "tests._runtime.test_runtime.TestExecution::test_delete_nonlocal_ok[k]",
+   "tests._runtime.test_runtime.TestExecution::test_delete_nonlocal_ok[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_enabling_a_cell_keeps_the_code_the_kernel_holds[k]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_enabling_a_cell_keeps_the_code_the_kernel_holds[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_enabling_a_cell_keeps_the_code_the_kernel_holds[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_leaves_run_code_to_the_next_run[k]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_leaves_run_code_to_the_next_run[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_leaves_run_code_to_the_next_run[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_pending_code_runs_as_an_ancestor[k]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_pending_code_runs_as_an_ancestor[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_pending_code_runs_as_an_ancestor[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_replaces_pending_code[k]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_replaces_pending_code[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_edit_cells_replaces_pending_code[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_exception_not_captured[k]",
+   "tests._runtime.test_runtime.TestExecution::test_exception_not_captured[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_exception_not_captured[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_exception_scope_not_captured[k]",
+   "tests._runtime.test_runtime.TestExecution::test_exception_scope_not_captured[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_exception_scope_not_captured[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_expected_gloals[k]",
+   "tests._runtime.test_runtime.TestExecution::test_expected_gloals[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_expected_gloals[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_file_path[k]",
+   "tests._runtime.test_runtime.TestExecution::test_file_path[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_file_path[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_has_run_id",
+   "tests._runtime.test_runtime.TestExecution::test_import_module_as_local_var[k]",
+   "tests._runtime.test_runtime.TestExecution::test_import_module_as_local_var[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_import_module_as_local_var[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false[k]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_delete_cells[k]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_delete_cells[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_delete_cells[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_all[k]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_all[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_all[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_different_code[k]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_different_code[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_different_code[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_stale[k]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_stale[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_run_stale[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_set_not_stale[k]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_set_not_stale[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_instantiate_autorun_false_set_not_stale[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_interrupt[k]",
+   "tests._runtime.test_runtime.TestExecution::test_interrupt[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_interrupt[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_interrupt_cancels_old_run_requests[k]",
+   "tests._runtime.test_runtime.TestExecution::test_interrupt_cancels_old_run_requests[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_interrupt_cancels_old_run_requests[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_kernel_new_multiple_definition_does_not_invalidate[k]",
+   "tests._runtime.test_runtime.TestExecution::test_kernel_new_multiple_definition_does_not_invalidate[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_kernel_new_multiple_definition_does_not_invalidate[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_kernel_simultaneous_multiple_definition_error[k]",
+   "tests._runtime.test_runtime.TestExecution::test_kernel_simultaneous_multiple_definition_error[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_kernel_simultaneous_multiple_definition_error[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_missing_module_detected[k]",
+   "tests._runtime.test_runtime.TestExecution::test_missing_module_detected[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_missing_module_detected[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_private_recursive_function[k]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_private_recursive_function[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_private_recursive_function[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_public_recursive_function[k]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_public_recursive_function[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_nested_public_recursive_function[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_new_errors_update_old_ones[k]",
+   "tests._runtime.test_runtime.TestExecution::test_new_errors_update_old_ones[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_new_errors_update_old_ones[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_no_alias_underscore_import_is_cell_local",
+   "tests._runtime.test_runtime.TestExecution::test_no_alias_underscore_import_nested_scope[k]",
+   "tests._runtime.test_runtime.TestExecution::test_no_alias_underscore_import_nested_scope[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_no_alias_underscore_import_nested_scope[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_dir[k]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_dir[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_dir[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_dir_for_unnamed_notebook",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_location[k]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_location[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_location[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_location_for_pyodide[k]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_location_for_pyodide[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_notebook_location_for_pyodide[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_pickle[k]",
+   "tests._runtime.test_runtime.TestExecution::test_pickle[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_pickle[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_private_recursive_function[k]",
+   "tests._runtime.test_runtime.TestExecution::test_private_recursive_function[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_private_recursive_function[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_private_recursive_function_local_shadow[k]",
+   "tests._runtime.test_runtime.TestExecution::test_private_recursive_function_local_shadow[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_private_recursive_function_local_shadow[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_rename[k]",
+   "tests._runtime.test_runtime.TestExecution::test_rename[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_rename[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_run_code_with_nbsp[k]",
+   "tests._runtime.test_runtime.TestExecution::test_run_code_with_nbsp[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_run_code_with_nbsp[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_run_referrers_not_stale[k]",
+   "tests._runtime.test_runtime.TestExecution::test_run_referrers_not_stale[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_run_referrers_not_stale[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch_can_temporarily_overwrite_globals",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch_owns_lifecycle_items",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch_with_mo_cache_cleans_up_after_crash",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch_with_mo_cache_decorator",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch_with_other_globals",
+   "tests._runtime.test_runtime.TestExecution::test_run_scratch_with_persistent_cache_context",
+   "tests._runtime.test_runtime.TestExecution::test_running_in_notebook[k]",
+   "tests._runtime.test_runtime.TestExecution::test_running_in_notebook[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_running_in_notebook[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_runtime_name_error_reference_caught[k]",
+   "tests._runtime.test_runtime.TestExecution::test_runtime_name_error_reference_caught[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_serialization_hint_cleared_only_on_demotion",
+   "tests._runtime.test_runtime.TestExecution::test_set_config_before_registering_cell[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_config_before_registering_cell[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_config_before_registering_cell[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed_bound_child[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed_bound_child[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed_bound_child[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed_with_state[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed_with_state[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_lensed_with_state[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_not_found_doesnt_fail[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_not_found_doesnt_fail[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_not_found_doesnt_fail[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_previews_bound_names",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_with_cell_run[k]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_with_cell_run[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_set_ui_element_value_with_cell_run[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_setup_runs[k]",
+   "tests._runtime.test_runtime.TestExecution::test_setup_runs[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_setup_runs[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_basic[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_basic[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_combined_orphan_and_explicit_delete[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_combined_orphan_and_explicit_delete[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_combined_orphan_and_explicit_delete[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_empty_sync[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_empty_sync[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_empty_sync[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_error_propagation[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_error_propagation[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_error_propagation[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_orphaned_cells[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_orphaned_cells[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_orphaned_cells[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_run_and_delete_combined[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_run_and_delete_combined[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_run_and_delete_combined[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_uninstantiated_request_cleanup[k]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_uninstantiated_request_cleanup[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_sync_graph_uninstantiated_request_cleanup[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error[k]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_ipython_magic[k]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_ipython_magic[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_ipython_magic[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_pip_install[k]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_pip_install[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_pip_install[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_shell_command[k]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_shell_command[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_hint_shell_command[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_line_zero",
+   "tests._runtime.test_runtime.TestExecution::test_syntax_error_multiline_code",
+   "tests._runtime.test_runtime.TestExecution::test_sys_argv_not_updated_when_none",
+   "tests._runtime.test_runtime.TestExecution::test_sys_argv_updated",
+   "tests._runtime.test_runtime.TestExecution::test_sys_path_updated",
+   "tests._runtime.test_runtime.TestExecution::test_sys_path_updated_with_exec_req",
+   "tests._runtime.test_runtime.TestExecution::test_temporaries_deleted",
+   "tests._runtime.test_runtime.TestExecution::test_temporary_closed_over_by_class_not_deleted",
+   "tests._runtime.test_runtime.TestExecution::test_temporary_closed_over_by_function_not_deleted",
+   "tests._runtime.test_runtime.TestExecution::test_temporary_closed_over_by_lambda_not_deleted",
+   "tests._runtime.test_runtime.TestExecution::test_temporary_last_expression_retained_as_output",
+   "tests._runtime.test_runtime.TestExecution::test_transitive_temporary_closed_over_not_deleted",
+   "tests._runtime.test_runtime.TestExecution::test_triangle[k]",
+   "tests._runtime.test_runtime.TestExecution::test_triangle[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_triangle[strict_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_underscore_import_public_alias_is_shared",
+   "tests._runtime.test_runtime.TestExecution::test_underscore_prefixed_import_across_cells_no_conflict",
+   "tests._runtime.test_runtime.TestExecution::test_underscore_prefixed_import_in_cell[k]",
+   "tests._runtime.test_runtime.TestExecution::test_underscore_prefixed_import_in_cell[lazy_kernel]",
+   "tests._runtime.test_runtime.TestExecution::test_underscore_prefixed_import_in_cell[strict_kernel]",
+   "tests._runtime.test_runtime.TestImports::test_after_import_error",
+   "tests._runtime.test_runtime.TestImports::test_different_import_same_def",
+   "tests._runtime.test_runtime.TestImports::test_import_triggers_execution",
+   "tests._runtime.test_runtime.TestImports::test_incremental_import_doesnt_trigger_execution",
+   "tests._runtime.test_runtime.TestImports::test_reimport_doesnt_trigger_execution",
+   "tests._runtime.test_runtime.TestImports::test_transition_out_of_error_triggers_run",
+   "tests._runtime.test_runtime.TestLaunchKernelEventLoop::test_non_windows_does_not_change_event_loop_policy",
+   "tests._runtime.test_runtime.TestMarkdownHandling::test_malformed_markdown_cells_stay_uninstantiated",
+   "tests._runtime.test_runtime.TestMarkdownHandling::test_markdown_cells_rendered_on_instantiate",
+   "tests._runtime.test_runtime.TestMarkdownHandling::test_no_mo_available_leaves_cells_uninstantiated",
+   "tests._runtime.test_runtime.TestMarkdownHandling::test_non_markdown_cells_not_affected",
+   "tests._runtime.test_runtime.TestMarkdownHandling::test_non_markdown_cells_single_call",
+   "tests._runtime.test_runtime.TestStateTransitions::test_descendant_status_reset_to_idle_on_error",
+   "tests._runtime.test_runtime.TestStateTransitions::test_descendant_status_reset_to_idle_on_interrupt",
+   "tests._runtime.test_runtime.TestStateTransitions::test_statuses_not_repeated_ok_run",
+   "tests._runtime.test_runtime.TestStateTransitions::test_statuses_not_repeated_on_exception",
+   "tests._runtime.test_runtime.TestStateTransitions::test_statuses_not_repeated_on_interruption",
+   "tests._runtime.test_runtime.TestStateTransitions::test_statuses_not_repeated_on_stop",
+   "tests._runtime.test_runtime.TestStateTransitions::test_variables_broadcast_always",
+   "tests._runtime.test_runtime.TestStateTransitions::test_variables_broadcast_on_usage_change",
+   "tests._runtime.test_runtime.TestStoredOutput::test_cell_output_cleared_on_rerun[k]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_cell_output_cleared_on_rerun[lazy_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_cell_output_cleared_on_rerun[strict_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_formatter_import_error_handled",
+   "tests._runtime.test_runtime.TestStoredOutput::test_formatter_module_not_found_error_handled",
+   "tests._runtime.test_runtime.TestStoredOutput::test_marimo_submodule_not_reported_as_missing",
+   "tests._runtime.test_runtime.TestStoredOutput::test_non_ui_elements_not_stored[k]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_non_ui_elements_not_stored[lazy_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_non_ui_elements_not_stored[strict_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_ui_element_in_nested_output_stored[k]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_ui_element_in_nested_output_stored[lazy_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_ui_element_in_nested_output_stored[strict_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_ui_element_in_output_stored[k]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_ui_element_in_output_stored[lazy_kernel]",
+   "tests._runtime.test_runtime.TestStoredOutput::test_ui_element_in_output_stored[strict_kernel]",
+   "tests._runtime.test_runtime.TestStrictExecution::test_cell_copy_works",
+   "tests._runtime.test_runtime.TestStrictExecution::test_cell_indirect_lambda",
+   "tests._runtime.test_runtime.TestStrictExecution::test_cell_indirect_private",
+   "tests._runtime.test_runtime.TestStrictExecution::test_cell_lambda",
+   "tests._runtime.test_runtime.TestStrictExecution::test_runtime_failure",
+   "tests._runtime.test_runtime.TestStrictExecution::test_runtime_resolution_private",
+   "tests._runtime.test_runtime.TestStrictExecution::test_wont_execute_bad_ref[k]",
+   "tests._runtime.test_runtime.TestStrictExecution::test_wont_execute_bad_ref[strict_kernel]",
+   "tests._runtime.test_runtime::test_future_annotations_not_inherited",
+   "tests._runtime.test_runtime::test_notebook_dir_in_non_notebook_mode"
+  ],
+  "groups": [
+   "test"
+  ],
+  "verdict": "ok"
+ }
+]
