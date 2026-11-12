@@ -17,6 +17,7 @@ from pathlib import Path
 MARIMO = Path("data/marimo")
 TASKS = Path("data/tasks_candidates.json")
 OUT = Path("data/verified_tasks.json")
+LOGS = Path("data/logs")
 TIMEOUT = 900  # seconds per pytest run
 
 # uv should use marimo's own environment, not this project's .venv
@@ -52,7 +53,7 @@ def flips(before, after):
     return sorted(k for k, v in after.items() if v == "pass" and before.get(k) != "pass")
 
 
-def run_tests(test_files, groups):
+def run_tests(test_files, groups, log_path=None):
     """Return (results dict or None, error string or None)."""
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "result.xml"
@@ -61,7 +62,12 @@ def run_tests(test_files, groups):
         try:
             p = sh(cmd, timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
+            if log_path:
+                Path(log_path).write_text("TIMEOUT\n", encoding="utf-8")
             return None, "timeout"
+        if log_path:
+            out = (p.stdout or "") + (("\n" + p.stderr) if p.stderr else "")
+            Path(log_path).write_text(out, encoding="utf-8")
         if not xml.exists():
             return None, "no junit output: " + (p.stderr or p.stdout)[-300:]
         return parse_junit(xml), None
@@ -75,6 +81,10 @@ def verify(t, groups):
     rec = {"pr": t["pr"], "issue": t["issue"], "verdict": None,
            "groups": [g for g in groups if g != "--group"]}
     merge = t["merge_commit_sha"]
+    LOGS.mkdir(parents=True, exist_ok=True)
+    before_log = LOGS / f"{t['pr']}_before.txt"
+    after_log = LOGS / f"{t['pr']}_after.txt"
+
     try:
         git("reset", "--hard", "-q")
         git("checkout", "-q", "--force", f"{merge}^1")
@@ -82,7 +92,7 @@ def verify(t, groups):
     except RuntimeError as e:
         rec.update(verdict="git_error", detail=str(e))
         return rec
-    before, err = run_tests(t["test_files"], groups)
+    before, err = run_tests(t["test_files"], groups, log_path=before_log)
     if err:
         rec.update(verdict="run_error_before", detail=err)
         return rec
@@ -92,7 +102,7 @@ def verify(t, groups):
     except RuntimeError as e:
         rec.update(verdict="git_error", detail=str(e))
         return rec
-    after, err = run_tests(t["test_files"], groups)
+    after, err = run_tests(t["test_files"], groups, log_path=after_log)
     if err:
         rec.update(verdict="run_error_after", detail=err)
         return rec
