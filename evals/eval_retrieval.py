@@ -1,0 +1,144 @@
+"""Benchmark evaluation harness for retrieval models on dev split.
+
+Measures Recall@1, Recall@5, Recall@10, and MRR over tasks/dev.json.
+Respects held-out test split isolation: never touches tasks/test.json.
+
+Run from repository root:  python3 evals/eval_retrieval.py [--limit 5] [--strategy ast|fixed]
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+try:
+    from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
+except ImportError:
+    from metrics import hit_at_k, recall_at_k, reciprocal_rank
+
+# Ensure repo root is accessible for imports when invoked directly as a script
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from retrieval.bm25 import BM25Index
+from retrieval.chunking import chunk_file
+from retrieval.snapshot import get_repo_snapshot
+
+DEV_SPLIT_PATH = Path("tasks/dev.json")
+MARIMO_REPO_PATH = Path("data/marimo")
+
+# Future feature hook: Support benchmarking hybrid dense-sparse pipelines and embedding re-rankers
+
+
+def evaluate_retrieval(
+    tasks_path: Path = DEV_SPLIT_PATH,
+    repo_path: Path = MARIMO_REPO_PATH,
+    strategy: str = "ast",
+    limit: int | None = None,
+) -> dict[str, float]:
+    """Run retrieval benchmark evaluation against tasks in tasks_path."""
+    if not tasks_path.exists():
+        print(f"Error: {tasks_path} not found.", file=sys.stderr)
+        sys.exit(1)
+    if not (repo_path / ".git").exists():
+        print(f"Error: Git repository not found at {repo_path}.", file=sys.stderr)
+        sys.exit(1)
+
+    tasks = json.loads(tasks_path.read_text(encoding="utf-8"))
+    if limit is not None:
+        tasks = tasks[:limit]
+
+    recall_1_list: list[float] = []
+    recall_5_list: list[float] = []
+    recall_10_list: list[float] = []
+    hit_1_list: list[float] = []
+    hit_5_list: list[float] = []
+    hit_10_list: list[float] = []
+    mrr_list: list[float] = []
+
+    print(f"Evaluating BM25 retrieval on {len(tasks)} tasks (chunking strategy: {strategy})...")
+
+    for idx, task in enumerate(tasks, 1):
+        pr = task["pr"]
+        base_sha = task["base_sha"]
+        gt_files = task.get("source_files", [])
+        if not gt_files:
+            continue
+
+        # Snapshot codebase at base commit
+        snapshot = get_repo_snapshot(
+            repo_path=repo_path,
+            commit_sha=base_sha,
+            path_filter=lambda p: p.startswith("marimo/") and p.endswith(".py"),
+        )
+
+        # Chunk files
+        all_chunks = []
+        for file_path, content in snapshot.items():
+            all_chunks.extend(chunk_file(file_path, content, strategy=strategy))
+
+        # Index and search
+        index = BM25Index(all_chunks)
+        query = f"{task['issue_title']}\n{task['issue_body']}"
+        ranked_files = [f for f, _ in index.rank_files(query, top_k=20)]
+
+        r1 = recall_at_k(ranked_files, gt_files, 1)
+        r5 = recall_at_k(ranked_files, gt_files, 5)
+        r10 = recall_at_k(ranked_files, gt_files, 10)
+        h1 = hit_at_k(ranked_files, gt_files, 1)
+        h5 = hit_at_k(ranked_files, gt_files, 5)
+        h10 = hit_at_k(ranked_files, gt_files, 10)
+        mrr = reciprocal_rank(ranked_files, gt_files)
+
+        recall_1_list.append(r1)
+        recall_5_list.append(r5)
+        recall_10_list.append(r10)
+        hit_1_list.append(h1)
+        hit_5_list.append(h5)
+        hit_10_list.append(h10)
+        mrr_list.append(mrr)
+
+        print(
+            f"  [{idx}/{len(tasks)}] PR {pr:<5} | Hit@1: {h1:.0f} | Hit@5: {h5:.0f} | Hit@10: {h10:.0f} | MRR: {mrr:.3f}"
+        )
+
+    n = max(len(recall_1_list), 1)
+    metrics = {
+        "Recall@1": sum(recall_1_list) / n,
+        "Recall@5": sum(recall_5_list) / n,
+        "Recall@10": sum(recall_10_list) / n,
+        "HitRate@1": sum(hit_1_list) / n,
+        "HitRate@5": sum(hit_5_list) / n,
+        "HitRate@10": sum(hit_10_list) / n,
+        "MRR": sum(mrr_list) / n,
+    }
+
+    print("\n==============================================")
+    print("      RETRIEVAL BENCHMARK RESULTS (DEV)       ")
+    print("==============================================")
+    print(f"Tasks Evaluated : {len(recall_1_list)}")
+    print(f"Chunking Mode   : {strategy}")
+    print(f"HitRate@1       : {metrics['HitRate@1'] * 100:.1f}%")
+    print(f"HitRate@5       : {metrics['HitRate@5'] * 100:.1f}%")
+    print(f"HitRate@10      : {metrics['HitRate@10'] * 100:.1f}%")
+    print(f"Recall@1        : {metrics['Recall@1'] * 100:.1f}%")
+    print(f"Recall@5        : {metrics['Recall@5'] * 100:.1f}%")
+    print(f"Recall@10       : {metrics['Recall@10'] * 100:.1f}%")
+    print(f"MRR             : {metrics['MRR']:.4f}")
+    print("==============================================")
+
+    return metrics
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate code retrieval on tasks/dev.json")
+    parser.add_argument("--strategy", choices=["ast", "fixed"], default="ast")
+    parser.add_argument("--limit", type=int, default=None, help="Limit number of tasks to evaluate")
+    args = parser.parse_args()
+
+    evaluate_retrieval(strategy=args.strategy, limit=args.limit)
+
+
+if __name__ == "__main__":
+    main()
