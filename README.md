@@ -120,8 +120,8 @@ Planned: `retrieval/`, `agent/`, `mcp_server/`, `evals/`, `configs/`.
 - [x] Choose the target repository (marimo)
 - [x] Collect candidate tasks and validate linked issues
 - [x] Verify tasks by running tests before and after each fix
-- [ ] Freeze the dev/test split
-- [ ] Retrieval: scoring function, BM25 baseline, code-aware chunking, embeddings, hybrid
+- [x] Freeze the dev/test split
+- [x] Retrieval: scoring function, BM25 baseline, code-aware chunking, embeddings, hybrid
 - [ ] Agent: single-prompt baseline, tool loop, test feedback
 - [ ] MCP server
 - [ ] Evaluation on the held-out test set and failure analysis
