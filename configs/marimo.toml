@@ -1,0 +1,21 @@
+# configs/marimo.toml
+[repository]
+owner = "marimo-team"
+repo = "marimo"
+default_branch = "main"
+
+[paths]
+source_prefix = "marimo/"
+test_prefix = "tests/"
+data_dir = "data/marimo"
+
+[test_runner]
+command = "pytest"
+python_version = "3.13"
+default_groups = ["test"]
+optional_groups = ["test-optional"]
+timeout = 900
+
+[filters]
+max_files = 5
+placeholders = [123]
