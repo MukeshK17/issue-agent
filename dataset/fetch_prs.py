@@ -110,6 +110,7 @@ def fetch_prs(
     config: RepoConfig | None = None,
 ) -> list[dict[str, Any]]:
     """Scan recent closed PRs, filter candidate tasks, and persist pr_records.json."""
+    has_explicit_config = config is not None or isinstance(owner, RepoConfig)
     if isinstance(owner, RepoConfig):
         config = owner
         owner = None
@@ -119,7 +120,13 @@ def fetch_prs(
 
     resolved_owner = owner or config.repository.owner
     resolved_repo = repo or config.repository.repo
-    resolved_data_dir = data_dir if data_dir is not None else Path(config.paths.data_dir)
+    if data_dir is not None:
+        resolved_data_dir = data_dir
+    elif has_explicit_config:
+        resolved_data_dir = Path(config.paths.data_dir)
+    else:
+        resolved_data_dir = DATA
+
     resolved_placeholders = set(config.filters.placeholders)
 
     api = f"https://api.github.com/repos/{resolved_owner}/{resolved_repo}"
