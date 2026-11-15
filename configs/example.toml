@@ -1,0 +1,23 @@
+# Example repository configuration template
+# Copy this file to configs/<repo_name>.toml and adjust settings for your target project.
+
+[repository]
+owner = "example-owner"
+repo = "example-repo"
+default_branch = "main"
+
+[paths]
+source_prefix = "src/"
+test_prefix = "tests/"
+data_dir = "data/example-repo"
+
+[test_runner]
+command = "pytest"
+python_version = "3.12"
+default_groups = ["test"]
+optional_groups = []
+timeout = 600
+
+[filters]
+max_files = 5
+placeholders = []
