@@ -108,8 +108,14 @@ class RepoConfig:
 
 def load_config(config_path: Path | str | None = None) -> RepoConfig:
     """Load and parse repository TOML configuration file."""
-    path = Path(config_path) if config_path else Path("configs/marimo.toml")
-    if not path.exists():
+    if config_path is None:
+        path = Path("configs/marimo.toml")
+    elif isinstance(config_path, str) and not config_path.strip():
+        raise ConfigurationError("Configuration path cannot be empty")
+    else:
+        path = Path(config_path)
+
+    if not path.is_file():
         raise FileNotFoundError(f"Configuration file not found: {path}")
 
     with path.open("rb") as f:
