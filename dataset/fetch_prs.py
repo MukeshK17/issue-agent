@@ -101,23 +101,30 @@ def count(label: str, pred: Callable[[dict[str, Any]], Any], records: list[dict[
 
 
 def fetch_prs(
-    config: RepoConfig | None = None,
-    owner: str | None = None,
+    owner: str | RepoConfig | None = None,
     repo: str | None = None,
     max_prs: int = MAX_PRS,
     max_files: int | None = None,
-    data_dir: Path = DATA,
+    data_dir: Path | None = None,
+    *,
+    config: RepoConfig | None = None,
 ) -> list[dict[str, Any]]:
     """Scan recent closed PRs, filter candidate tasks, and persist pr_records.json."""
+    if isinstance(owner, RepoConfig):
+        config = owner
+        owner = None
+
     if config is None:
         config = load_config()
 
     resolved_owner = owner or config.repository.owner
     resolved_repo = repo or config.repository.repo
+    resolved_data_dir = data_dir if data_dir is not None else Path(config.paths.data_dir)
     resolved_placeholders = set(config.filters.placeholders)
 
     api = f"https://api.github.com/repos/{resolved_owner}/{resolved_repo}"
-    files_dir = data_dir / "pr_files"
+    resolved_data_dir.mkdir(parents=True, exist_ok=True)
+    files_dir = resolved_data_dir / "pr_files"
     files_dir.mkdir(parents=True, exist_ok=True)
 
     prs = []
@@ -159,7 +166,7 @@ def fetch_prs(
                 get(f"{api}").headers.get("X-RateLimit-Remaining"),
             )
 
-    (data_dir / "pr_records.json").write_text(json.dumps(records, indent=1))
+    (resolved_data_dir / "pr_records.json").write_text(json.dumps(records, indent=1), encoding="utf-8")
     return records
 
 
