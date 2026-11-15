@@ -47,6 +47,15 @@ def test_load_config_nonexistent() -> None:
         load_config(Path("configs/nonexistent.toml"))
 
 
+def test_load_config_empty_path() -> None:
+    with pytest.raises(ConfigurationError, match="Configuration path cannot be empty"):
+        load_config("")
+    with pytest.raises(ConfigurationError, match="Configuration path cannot be empty"):
+        load_config("   ")
+    with pytest.raises(FileNotFoundError):
+        load_config(Path(""))
+
+
 def test_validation_empty_path_prefixes() -> None:
     with pytest.raises(ConfigurationError, match="paths.source_prefix"):
         PathSettings(source_prefix="", test_prefix="tests/", data_dir="data")
