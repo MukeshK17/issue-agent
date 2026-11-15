@@ -56,6 +56,18 @@ def test_linked_issues_placeholder_filtering() -> None:
     assert weak == [11562]
 
 
+def test_linked_issues_custom_placeholders() -> None:
+    # Custom placeholder support from RepoConfig
+    pr = {
+        "number": 12003,
+        "title": "fix #456 bug (#789)",
+        "body": "Resolves #456",
+    }
+    strong, weak = linked_issues(pr, placeholders={456})
+    assert 456 not in strong
+    assert weak == [789]
+
+
 def test_linked_issues_pr_number_exclusion() -> None:
     # Weak links must exclude the PR's own number
     pr_self = {"number": 11562, "title": "Support feature (#11562)", "body": ""}
