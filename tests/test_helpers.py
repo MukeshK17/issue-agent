@@ -5,8 +5,10 @@ with zero network dependencies or external tokens.
 """
 
 from pathlib import Path
+from unittest.mock import patch
 
-from dataset.fetch_prs import is_python_source, is_python_test, linked_issues
+from dataset.config import PathSettings, RepoConfig, RepositorySettings
+from dataset.fetch_prs import fetch_prs, is_python_source, is_python_test, linked_issues
 from dataset.verify_tasks import flips, parse_junit
 
 
@@ -54,6 +56,18 @@ def test_linked_issues_placeholder_filtering() -> None:
     assert 123 not in weak
     assert strong == [9999]
     assert weak == [11562]
+
+
+def test_linked_issues_custom_placeholders() -> None:
+    # Custom placeholder support from RepoConfig
+    pr = {
+        "number": 12003,
+        "title": "fix #456 bug (#789)",
+        "body": "Resolves #456",
+    }
+    strong, weak = linked_issues(pr, placeholders={456})
+    assert 456 not in strong
+    assert weak == [789]
 
 
 def test_linked_issues_pr_number_exclusion() -> None:
@@ -112,3 +126,38 @@ def test_parse_junit(tmp_path: Path) -> None:
         "tests.test_sample::test_skip": "skip",
         "tests.test_sample::test_error": "fail",
     }
+
+
+def test_fetch_prs_compatibility_and_data_dir(tmp_path: Path) -> None:
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(tmp_path / "custom_data")),
+    )
+
+    with patch("dataset.fetch_prs.paged", return_value=[]):
+        # 1. Positional caller compatibility
+        recs_pos = fetch_prs("legacy-org", "legacy-repo", data_dir=tmp_path / "legacy")
+        assert recs_pos == []
+        assert (tmp_path / "legacy" / "pr_records.json").exists()
+
+        # 2. Config positional compatibility
+        recs_cfg_pos = fetch_prs(custom_config)
+        assert recs_cfg_pos == []
+        assert (tmp_path / "custom_data" / "pr_records.json").exists()
+
+        # 3. Config keyword compatibility + default data_dir resolution from config
+        custom_data_dir2 = tmp_path / "custom_data2"
+        custom_config2 = RepoConfig(
+            repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+            paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(custom_data_dir2)),
+        )
+        recs_cfg_kw = fetch_prs(config=custom_config2)
+        assert recs_cfg_kw == []
+        assert (custom_data_dir2 / "pr_records.json").exists()
+
+        # 4. Legacy call without config or data_dir defaults to DATA
+        with patch("dataset.fetch_prs.DATA", tmp_path / "default_data"):
+            recs_default = fetch_prs("legacy-org", "legacy-repo")
+            assert recs_default == []
+            assert (tmp_path / "default_data" / "pr_records.json").exists()
+

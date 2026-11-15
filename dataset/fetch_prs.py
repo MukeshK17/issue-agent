@@ -5,6 +5,7 @@ touches at least one Python test file.
 Run from the repo root:  python3 dataset/fetch_prs.py
 """
 
+import argparse
 import json
 import os
 import re
@@ -14,14 +15,16 @@ from typing import Any
 
 # Support importing both as a package module and running directly as a script
 try:
+    from dataset.config import RepoConfig, load_config
     from dataset.github_client import get, paged, token
 except ImportError:
+    from config import RepoConfig, load_config
     from github_client import get, paged, token
 
-# Future feature hook: Load these defaults from configs/<repo>.toml
+# Default fallback values (overridden by RepoConfig)
 OWNER, REPO = "marimo-team", "marimo"
 MAX_PRS = int(os.environ.get("MAX_PRS", "300"))  # how many merged non-bot PRs to examine
-MAX_FILES = 5  # task 8 filter: small fixes only
+MAX_FILES = 5  # small fixes filter
 DATA = Path("data")
 FILES_DIR = DATA / "pr_files"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
@@ -35,7 +38,6 @@ STRONG = re.compile(
 )
 WEAK = re.compile(r"#(\d+)")
 
-# Future feature hook: Read fake/template issue numbers from repository configuration
 PLACEHOLDERS = {123}
 
 
@@ -64,30 +66,28 @@ def changed_files(
 
 
 def is_python_test(path: str) -> bool:
-    """Determine if a file path belongs to Python tests.
-
-    Future feature hook: Support test path prefixes per repository config.
-    """
+    """Determine if a file path belongs to Python tests."""
     return path.startswith("tests/") and path.endswith(".py")
 
 
 def is_python_source(path: str) -> bool:
-    """Determine if a file path belongs to Python application source.
-
-    Future feature hook: Support source path prefixes per repository config.
-    """
+    """Determine if a file path belongs to Python application source."""
     return path.startswith("marimo/") and path.endswith(".py")
 
 
-def linked_issues(pr: dict[str, Any]) -> tuple[list[int], list[int]]:
+def linked_issues(
+    pr: dict[str, Any],
+    placeholders: set[int] | None = None,
+) -> tuple[list[int], list[int]]:
     """Extract strong and weak linked issue numbers from PR title and body."""
+    ph = placeholders if placeholders is not None else PLACEHOLDERS
     title = pr.get("title") or ""
     body = pr.get("body") or ""
     text = f"{title}\n{body}"
     pr_number = pr.get("number")
 
-    strong = {int(n) for n in STRONG.findall(text)} - PLACEHOLDERS
-    weak = {int(n) for n in WEAK.findall(title)} - strong - PLACEHOLDERS
+    strong = {int(n) for n in STRONG.findall(text)} - ph
+    weak = {int(n) for n in WEAK.findall(title)} - strong - ph
     if pr_number is not None:
         weak.discard(pr_number)
     return sorted(strong), sorted(weak)
@@ -101,15 +101,37 @@ def count(label: str, pred: Callable[[dict[str, Any]], Any], records: list[dict[
 
 
 def fetch_prs(
-    owner: str = OWNER,
-    repo: str = REPO,
+    owner: str | RepoConfig | None = None,
+    repo: str | None = None,
     max_prs: int = MAX_PRS,
-    max_files: int = MAX_FILES,
-    data_dir: Path = DATA,
+    max_files: int | None = None,
+    data_dir: Path | None = None,
+    *,
+    config: RepoConfig | None = None,
 ) -> list[dict[str, Any]]:
     """Scan recent closed PRs, filter candidate tasks, and persist pr_records.json."""
-    api = f"https://api.github.com/repos/{owner}/{repo}"
-    files_dir = data_dir / "pr_files"
+    has_explicit_config = config is not None or isinstance(owner, RepoConfig)
+    if isinstance(owner, RepoConfig):
+        config = owner
+        owner = None
+
+    if config is None:
+        config = load_config()
+
+    resolved_owner = owner or config.repository.owner
+    resolved_repo = repo or config.repository.repo
+    if data_dir is not None:
+        resolved_data_dir = data_dir
+    elif has_explicit_config:
+        resolved_data_dir = Path(config.paths.data_dir)
+    else:
+        resolved_data_dir = DATA
+
+    resolved_placeholders = set(config.filters.placeholders)
+
+    api = f"https://api.github.com/repos/{resolved_owner}/{resolved_repo}"
+    resolved_data_dir.mkdir(parents=True, exist_ok=True)
+    files_dir = resolved_data_dir / "pr_files"
     files_dir.mkdir(parents=True, exist_ok=True)
 
     prs = []
@@ -124,7 +146,11 @@ def fetch_prs(
     for i, pr in enumerate(prs, 1):
         files = changed_files(pr["number"], files_dir=files_dir, api=api)
         paths = [f["path"] for f in files]
-        strong, weak = linked_issues(pr)
+        strong, weak = linked_issues(pr, placeholders=resolved_placeholders)
+        test_files = [p for p in paths if config.is_python_test(p)]
+        source_files = [p for p in paths if config.is_python_source(p)]
+        other_files = [p for p in paths if not config.is_python_test(p) and not config.is_python_source(p)]
+
         records.append({
             "pr": pr["number"],
             "title": pr["title"],
@@ -132,14 +158,14 @@ def fetch_prs(
             "agent_authored": "authored by a coding agent" in (pr.get("body") or "").lower(),
             "author": pr["user"]["login"],
             "merged_at": pr["merged_at"],
-            "base_sha": pr["base"]["sha"],  # check later if this is the right 'before' commit
+            "base_sha": pr["base"]["sha"],
             "merge_commit_sha": pr["merge_commit_sha"],
             "issues_strong": strong,
             "issues_weak": weak,
             "n_files": len(paths),
-            "test_files": [p for p in paths if is_python_test(p)],
-            "source_files": [p for p in paths if is_python_source(p)],
-            "other_files": [p for p in paths if not is_python_test(p) and not is_python_source(p)],
+            "test_files": test_files,
+            "source_files": source_files,
+            "other_files": other_files,
         })
         if i % 25 == 0:
             print(
@@ -147,14 +173,27 @@ def fetch_prs(
                 get(f"{api}").headers.get("X-RateLimit-Remaining"),
             )
 
-    (data_dir / "pr_records.json").write_text(json.dumps(records, indent=1))
+    (resolved_data_dir / "pr_records.json").write_text(json.dumps(records, indent=1), encoding="utf-8")
     return records
 
 
 def main() -> None:
     """Command-line entrypoint for fetching and analyzing PRs."""
+    parser = argparse.ArgumentParser(description="Fetch PRs and build candidate records.")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/marimo.toml"),
+        help="Path to repository TOML configuration file",
+    )
+    args = parser.parse_args()
+
+    config = load_config(args.config)
     print("token loaded:", token is not None)
-    records = fetch_prs()
+    print(f"repository  : {config.repository.owner}/{config.repository.repo}")
+    records = fetch_prs(config=config)
+
+    max_files = config.filters.max_files
 
     print()
     count("a) strong issue link (fixes/closes/resolves #N)", lambda r: r["issues_strong"], records)
@@ -163,14 +202,14 @@ def main() -> None:
         lambda r: r["issues_strong"] or r["issues_weak"],
         records,
     )
-    count(f"b) <= {MAX_FILES} files changed", lambda r: r["n_files"] <= MAX_FILES, records)
+    count(f"b) <= {max_files} files changed", lambda r: r["n_files"] <= max_files, records)
     count("c) touches a Python test", lambda r: r["test_files"], records)
     count("   touches Python source", lambda r: r["source_files"], records)
     print()
     count(
         "USABLE (strong link + b + c + source)",
         lambda r: r["issues_strong"]
-        and r["n_files"] <= MAX_FILES
+        and r["n_files"] <= max_files
         and r["test_files"]
         and r["source_files"],
         records,
@@ -178,7 +217,7 @@ def main() -> None:
     count(
         "USABLE, lenient (any link + b + c + source)",
         lambda r: (r["issues_strong"] or r["issues_weak"])
-        and r["n_files"] <= MAX_FILES
+        and r["n_files"] <= max_files
         and r["test_files"]
         and r["source_files"],
         records,
