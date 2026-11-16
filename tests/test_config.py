@@ -4,7 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from dataset.config import RepoConfig, load_config
+from dataset.config import (
+    ConfigurationError,
+    FilterSettings,
+    PathSettings,
+    RepoConfig,
+    RepositorySettings,
+    TestRunnerSettings,
+    load_config,
+)
 
 
 def test_load_config_default() -> None:
@@ -37,3 +45,48 @@ def test_config_path_helpers() -> None:
 def test_load_config_nonexistent() -> None:
     with pytest.raises(FileNotFoundError):
         load_config(Path("configs/nonexistent.toml"))
+
+
+def test_validation_empty_path_prefixes() -> None:
+    with pytest.raises(ConfigurationError, match="paths.source_prefix"):
+        PathSettings(source_prefix="", test_prefix="tests/", data_dir="data")
+
+    with pytest.raises(ConfigurationError, match="paths.test_prefix"):
+        PathSettings(source_prefix="src/", test_prefix="  ", data_dir="data")
+
+
+def test_validation_repository_settings() -> None:
+    with pytest.raises(ConfigurationError, match="repository.owner"):
+        RepositorySettings(owner="", repo="repo")
+
+    with pytest.raises(ConfigurationError, match="repository.repo"):
+        RepositorySettings(owner="owner", repo="")
+
+
+def test_validation_test_runner_settings() -> None:
+    with pytest.raises(ConfigurationError, match="test_runner.timeout"):
+        TestRunnerSettings(timeout=-1)
+
+    with pytest.raises(ConfigurationError, match="test_runner.timeout"):
+        TestRunnerSettings(timeout=0)
+
+    with pytest.raises(ConfigurationError, match="test_runner.command"):
+        TestRunnerSettings(command="")
+
+
+def test_validation_filter_settings() -> None:
+    with pytest.raises(ConfigurationError, match="filters.max_files"):
+        FilterSettings(max_files=-5)
+
+    with pytest.raises(ConfigurationError, match="filters.max_files"):
+        FilterSettings(max_files=0)
+
+    with pytest.raises(ConfigurationError, match="filters.placeholders"):
+        FilterSettings(placeholders=["invalid"])  # type: ignore[list-item]
+
+
+def test_load_config_missing_sections(tmp_path: Path) -> None:
+    toml_path = tmp_path / "invalid.toml"
+    toml_path.write_text("[repository]\nowner='a'\nrepo='b'\n", encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="Missing or invalid \\[paths\\]"):
+        load_config(toml_path)
