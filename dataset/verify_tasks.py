@@ -5,6 +5,7 @@ A test that cannot even be collected before the fix (e.g. ImportError) counts as
 not passing, so it can flip to pass after the fix.
 
 """
+
 import argparse
 import json
 import os
@@ -13,28 +14,34 @@ import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+from typing import Any
+
+try:
+    from dataset.config import RepoConfig, load_config
+except ImportError:
+    from config import RepoConfig, load_config
 
 MARIMO = Path("data/marimo")
 TASKS = Path("data/tasks_candidates.json")
 OUT = Path("data/verified_tasks.json")
 LOGS = Path("data/logs")
-TIMEOUT = 900  # seconds per pytest run
+TIMEOUT = 900  # fallback seconds per pytest run
 
 # uv should use marimo's own environment, not this project's .venv
 ENV = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
 
 
-def sh(cmd, **kw):
-    return subprocess.run(cmd, check=False, cwd=MARIMO, env=ENV, capture_output=True, text=True, **kw)
+def sh(cmd: list[str], cwd: Path = MARIMO, **kw: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, check=False, cwd=cwd, env=ENV, capture_output=True, text=True, **kw)
 
 
-def git(*args):
-    p = sh(["git", *args])
+def git(*args: str, cwd: Path = MARIMO) -> None:
+    p = sh(["git", *args], cwd=cwd)
     if p.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:300]}")
 
 
-def parse_junit(path):
+def parse_junit(path: Path | str) -> dict[str, str]:
     results = {}
     for tc in ET.parse(path).getroot().iter("testcase"):
         tid = f'{tc.get("classname")}::{tc.get("name")}'
@@ -47,20 +54,40 @@ def parse_junit(path):
     return results
 
 
-def flips(before, after):
+def flips(before: dict[str, str], after: dict[str, str]) -> list[str]:
     """Tests that pass after the fix but did not pass before (failed, errored,
     skipped, or missing because the file could not be collected)."""
     return sorted(k for k, v in after.items() if v == "pass" and before.get(k) != "pass")
 
 
-def run_tests(test_files, groups, log_path=None):
+def run_tests(
+    test_files: list[str],
+    groups: list[str],
+    log_path: Path | str | None = None,
+    config: RepoConfig | None = None,
+    cwd: Path = MARIMO,
+) -> tuple[dict[str, str] | None, str | None]:
     """Return (results dict or None, error string or None)."""
+    if config is None:
+        config = load_config()
+
+    timeout = config.test_runner.timeout if config else TIMEOUT
+    python_version = config.test_runner.python_version if config else "3.13"
+    test_command = config.test_runner.command if config else "pytest"
+
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "result.xml"
-        cmd = ["uv", "run", "--python", "3.13", *groups, "pytest", *test_files,
-               "-q", "-p", "no:sugar", "-p", "no:cacheprovider", f"--junitxml={xml}"]
+        cmd = [
+            "uv", "run",
+            "--python", python_version,
+            *groups,
+            test_command,
+            *test_files,
+            "-q", "-p", "no:sugar", "-p", "no:cacheprovider",
+            f"--junitxml={xml}",
+        ]
         try:
-            p = sh(cmd, timeout=TIMEOUT)
+            p = sh(cmd, cwd=cwd, timeout=timeout)
         except subprocess.TimeoutExpired:
             if log_path:
                 Path(log_path).write_text("TIMEOUT\n", encoding="utf-8")
@@ -73,36 +100,46 @@ def run_tests(test_files, groups, log_path=None):
         return parse_junit(xml), None
 
 
-def count(results, status):
+def count(results: dict[str, str], status: str) -> int:
     return sum(1 for v in results.values() if v == status)
 
 
-def verify(t, groups):
-    rec = {"pr": t["pr"], "issue": t["issue"], "verdict": None,
-           "groups": [g for g in groups if g != "--group"]}
+def verify(
+    t: dict[str, Any],
+    groups: list[str],
+    config: RepoConfig | None = None,
+    repo_dir: Path = MARIMO,
+    logs_dir: Path = LOGS,
+) -> dict[str, Any]:
+    rec: dict[str, Any] = {
+        "pr": t["pr"],
+        "issue": t["issue"],
+        "verdict": None,
+        "groups": [g for g in groups if g != "--group"],
+    }
     merge = t["merge_commit_sha"]
-    LOGS.mkdir(parents=True, exist_ok=True)
-    before_log = LOGS / f"{t['pr']}_before.txt"
-    after_log = LOGS / f"{t['pr']}_after.txt"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    before_log = logs_dir / f"{t['pr']}_before.txt"
+    after_log = logs_dir / f"{t['pr']}_after.txt"
 
     try:
-        git("reset", "--hard", "-q")
-        git("checkout", "-q", "--force", f"{merge}^1")
-        git("checkout", merge, "--", *t["test_files"])
+        git("reset", "--hard", "-q", cwd=repo_dir)
+        git("checkout", "-q", "--force", f"{merge}^1", cwd=repo_dir)
+        git("checkout", merge, "--", *t["test_files"], cwd=repo_dir)
     except RuntimeError as e:
         rec.update(verdict="git_error", detail=str(e))
         return rec
-    before, err = run_tests(t["test_files"], groups, log_path=before_log)
+    before, err = run_tests(t["test_files"], groups, log_path=before_log, config=config, cwd=repo_dir)
     if err:
         rec.update(verdict="run_error_before", detail=err)
         return rec
     try:
-        git("reset", "--hard", "-q")
-        git("checkout", "-q", "--force", merge)
+        git("reset", "--hard", "-q", cwd=repo_dir)
+        git("checkout", "-q", "--force", merge, cwd=repo_dir)
     except RuntimeError as e:
         rec.update(verdict="git_error", detail=str(e))
         return rec
-    after, err = run_tests(t["test_files"], groups, log_path=after_log)
+    after, err = run_tests(t["test_files"], groups, log_path=after_log, config=config, cwd=repo_dir)
     if err:
         rec.update(verdict="run_error_after", detail=err)
         return rec
@@ -126,29 +163,40 @@ def verify(t, groups):
     return rec
 
 
-def main():
-    ap = argparse.ArgumentParser()
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Verify candidate tasks by detecting fail-to-pass test flips.")
+    ap.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/marimo.toml"),
+        help="Path to repository configuration TOML file",
+    )
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--all", action="store_true", help="use every candidate task")
-    ap.add_argument("--optional", action="store_true", help="also install marimo's test-optional group")
+    ap.add_argument("--optional", action="store_true", help="also install optional test groups")
     ap.add_argument("--redo", action="store_true", help="re-run tasks whose verdict is not 'ok'")
     args = ap.parse_args()
 
-    # safety: git reset --hard must only ever run inside the marimo clone
+    config = load_config(args.config)
+
+    # safety: git reset --hard must only ever run inside the clone
     assert (MARIMO / ".git").exists(), "data/marimo is not a git clone; run from the repo root"
     assert MARIMO.resolve().name == "marimo" and MARIMO.resolve().parent.name == "data"
 
-    groups = ["--group", "test"]
+    groups: list[str] = []
+    for g in config.test_runner.default_groups:
+        groups.extend(["--group", g])
     if args.optional:
-        groups += ["--group", "test-optional"]
+        for g in config.test_runner.optional_groups:
+            groups.extend(["--group", g])
 
-    tasks = json.loads(TASKS.read_text())
+    tasks = json.loads(TASKS.read_text(encoding="utf-8"))
     if not args.all:
         tasks = [t for t in tasks if t["title_is_fix"] and not t["mentions_fix_location"]]
     if args.limit:
         tasks = tasks[: args.limit]
 
-    done = {r["pr"]: r for r in json.loads(OUT.read_text())} if OUT.exists() else {}
+    done = {r["pr"]: r for r in json.loads(OUT.read_text(encoding="utf-8"))} if OUT.exists() else {}
     if args.redo:
         done = {pr: r for pr, r in done.items() if r["verdict"] == "ok"}
     todo = [t for t in tasks if t["pr"] not in done]
@@ -157,16 +205,16 @@ def main():
 
     try:
         for i, t in enumerate(todo, 1):
-            rec = verify(t, groups)
+            rec = verify(t, groups, config=config)
             done[t["pr"]] = rec
-            OUT.write_text(json.dumps(list(done.values()), indent=1))
+            OUT.write_text(json.dumps(list(done.values()), indent=1), encoding="utf-8")
             print(f"[{i}/{len(todo)}] PR {t['pr']} -> {rec['verdict']}", flush=True)
     finally:
         try:
             git("reset", "--hard", "-q")
-            git("checkout", "-q", "main")
+            git("checkout", "-q", config.repository.default_branch)
         except RuntimeError as e:
-            print("could not return to main:", e)
+            print(f"could not return to {config.repository.default_branch}:", e)
 
     selected = {t["pr"] for t in tasks}
     print("\nverdicts for the selected tasks:")

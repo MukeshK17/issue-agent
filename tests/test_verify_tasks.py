@@ -1,0 +1,66 @@
+"""Offline unit tests for dataset/verify_tasks.py configuration integration."""
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from dataset.config import RepoConfig, load_config
+from dataset.config import TestRunnerSettings as RunnerSettings
+from dataset.verify_tasks import run_tests
+
+
+def test_run_tests_uses_config_parameters(tmp_path: Path) -> None:
+    """Verify that run_tests passes python version, command, and timeout from RepoConfig."""
+    base_config = load_config()
+    custom_config = RepoConfig(
+        repository=base_config.repository,
+        paths=base_config.paths,
+        filters=base_config.filters,
+        test_runner=RunnerSettings(
+            command="pytest-custom",
+            python_version="3.12",
+            timeout=123,
+            default_groups=["dev"],
+            optional_groups=["extra"],
+        ),
+    )
+
+    fake_xml_content = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<testsuites><testcase classname="test_mod" name="test_case"/></testsuites>'
+    )
+
+    captured_cmds: list[list[str]] = []
+    captured_timeouts: list[int] = []
+
+    def mock_sh(cmd: list[str], cwd: Path, timeout: int) -> MagicMock:
+        captured_cmds.append(cmd)
+        captured_timeouts.append(timeout)
+        # Find junitxml argument to write fake output
+        for arg in cmd:
+            if arg.startswith("--junitxml="):
+                xml_path = Path(arg.split("=", 1)[1])
+                xml_path.write_text(fake_xml_content, encoding="utf-8")
+        proc = MagicMock()
+        proc.stdout = "PASSED"
+        proc.stderr = ""
+        proc.returncode = 0
+        return proc
+
+    with patch("dataset.verify_tasks.sh", side_effect=mock_sh):
+        results, err = run_tests(
+            test_files=["tests/test_sample.py"],
+            groups=["--group", "dev"],
+            config=custom_config,
+            cwd=tmp_path,
+        )
+
+    assert err is None
+    assert results == {"test_mod::test_case": "pass"}
+    assert len(captured_cmds) == 1
+    assert captured_timeouts[0] == 123
+
+    cmd = captured_cmds[0]
+    # Check that python version and command from config are present
+    assert "--python" in cmd
+    assert cmd[cmd.index("--python") + 1] == "3.12"
+    assert "pytest-custom" in cmd
