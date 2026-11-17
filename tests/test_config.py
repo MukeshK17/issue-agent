@@ -38,7 +38,7 @@ def test_load_config_rich() -> None:
     config = load_config(Path("configs/rich.toml"))
     assert config.repository.owner == "Textualize"
     assert config.repository.repo == "rich"
-    assert config.repository.default_branch == "master"
+    assert config.repository.default_branch == "main"
     assert config.paths.source_prefix == "rich/"
     assert config.paths.test_prefix == "tests/"
     assert config.paths.data_dir == "data/rich"

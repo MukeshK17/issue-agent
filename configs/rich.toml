@@ -2,7 +2,7 @@
 [repository]
 owner = "Textualize"
 repo = "rich"
-default_branch = "master"
+default_branch = "main"
 
 [paths]
 source_prefix = "rich/"
@@ -19,3 +19,4 @@ timeout = 300
 [filters]
 max_files = 5
 placeholders = []
+
