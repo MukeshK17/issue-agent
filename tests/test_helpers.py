@@ -155,3 +155,9 @@ def test_fetch_prs_compatibility_and_data_dir(tmp_path: Path) -> None:
         assert recs_cfg_kw == []
         assert (custom_data_dir2 / "pr_records.json").exists()
 
+        # 4. Legacy call without config or data_dir defaults to DATA
+        with patch("dataset.fetch_prs.DATA", tmp_path / "default_data"):
+            recs_default = fetch_prs("legacy-org", "legacy-repo")
+            assert recs_default == []
+            assert (tmp_path / "default_data" / "pr_records.json").exists()
+

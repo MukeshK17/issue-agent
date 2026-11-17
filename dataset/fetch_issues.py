@@ -52,18 +52,25 @@ def fetch_issues(
     config: RepoConfig | None = None,
     owner: str | None = None,
     repo: str | None = None,
-    data_dir: Path = DATA,
+    data_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Validate linked issues and construct tasks_candidates.json."""
+    has_explicit_config = config is not None
     if config is None:
         config = load_config()
 
     resolved_owner = owner or config.repository.owner
     resolved_repo = repo or config.repository.repo
     resolved_max_files = config.filters.max_files
+    if data_dir is not None:
+        resolved_data_dir = data_dir
+    elif has_explicit_config:
+        resolved_data_dir = Path(config.paths.data_dir)
+    else:
+        resolved_data_dir = DATA
 
-    issues_dir = data_dir / "issues"
-    records = json.loads((data_dir / "pr_records.json").read_text(encoding="utf-8"))
+    issues_dir = resolved_data_dir / "issues"
+    records = json.loads((resolved_data_dir / "pr_records.json").read_text(encoding="utf-8"))
     candidates = [
         r for r in records
         if r["issues_strong"] and r["n_files"] <= resolved_max_files and r["test_files"] and r["source_files"]
@@ -108,7 +115,7 @@ def fetch_issues(
                 })
                 break  # keep the first valid issue for this PR
 
-    (data_dir / "tasks_candidates.json").write_text(json.dumps(tasks, indent=1), encoding="utf-8")
+    (resolved_data_dir / "tasks_candidates.json").write_text(json.dumps(tasks, indent=1), encoding="utf-8")
     print("tasks kept:", len(tasks))
     print("rejected:", dict(rejected))
     print("label counts:", Counter(l for t in tasks for l in t["labels"]).most_common(10))
