@@ -3,7 +3,7 @@
 Measures Recall@1, Recall@5, Recall@10, and MRR over tasks/dev.json.
 Respects held-out test split isolation: never touches tasks/test.json.
 
-Run from repository root:  python3 evals/eval_retrieval.py [--limit 5] [--strategy ast|fixed]
+Run from repository root:  python3 evals/eval_retrieval.py [--limit 5] [--strategy ast|fixed|file] [--config configs/marimo.toml]
 """
 
 import argparse
@@ -11,33 +11,64 @@ import json
 import sys
 from pathlib import Path
 
-try:
-    from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
-except ImportError:
-    from metrics import hit_at_k, recall_at_k, reciprocal_rank
-
 # Ensure repo root is accessible for imports when invoked directly as a script
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+try:
+    from dataset.config import RepoConfig, load_config
+except ImportError:
+    from config import RepoConfig, load_config
+
+try:
+    from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
+except ImportError:
+    from metrics import hit_at_k, recall_at_k, reciprocal_rank
+
 from retrieval.bm25 import BM25Index
-from retrieval.chunking import chunk_file
+from retrieval.chunking import CodeChunk, chunk_file
 from retrieval.snapshot import get_repo_snapshot
 
 DEV_SPLIT_PATH = Path("tasks/dev.json")
 MARIMO_REPO_PATH = Path("data/marimo")
 
-# Future feature hook: Support benchmarking hybrid dense-sparse pipelines and embedding re-rankers
+
+def chunk_whole_file(path: str, content: str) -> list[CodeChunk]:
+    """Treat entire file as a single retrieval unit."""
+    lines = content.splitlines(keepends=True)
+    return [
+        CodeChunk(
+            chunk_id=f"{path}#L1-L{max(1, len(lines))}",
+            path=path,
+            start_line=1,
+            end_line=max(1, len(lines)),
+            content=content,
+            kind="file",
+        )
+    ]
 
 
 def evaluate_retrieval(
     tasks_path: Path = DEV_SPLIT_PATH,
-    repo_path: Path = MARIMO_REPO_PATH,
+    repo_path: Path | None = None,
     strategy: str = "ast",
     limit: int | None = None,
+    config: RepoConfig | None = None,
 ) -> dict[str, float]:
     """Run retrieval benchmark evaluation against tasks in tasks_path."""
+    if config is None:
+        config = load_config()
+
+    if repo_path is None:
+        cfg_data_dir = Path(config.paths.data_dir)
+        if (cfg_data_dir / ".git").exists():
+            repo_path = cfg_data_dir
+        elif (cfg_data_dir / config.repository.repo / ".git").exists():
+            repo_path = cfg_data_dir / config.repository.repo
+        else:
+            repo_path = cfg_data_dir
+
     if not tasks_path.exists():
         print(f"Error: {tasks_path} not found.", file=sys.stderr)
         sys.exit(1)
@@ -58,6 +89,7 @@ def evaluate_retrieval(
     mrr_list: list[float] = []
 
     print(f"Evaluating BM25 retrieval on {len(tasks)} tasks (chunking strategy: {strategy})...")
+    print(f"Repository source prefix: {config.paths.source_prefix}")
 
     for idx, task in enumerate(tasks, 1):
         pr = task["pr"]
@@ -66,17 +98,20 @@ def evaluate_retrieval(
         if not gt_files:
             continue
 
-        # Snapshot codebase at base commit
+        # Snapshot codebase at base commit using dynamic source filter
         snapshot = get_repo_snapshot(
             repo_path=repo_path,
             commit_sha=base_sha,
-            path_filter=lambda p: p.startswith("marimo/") and p.endswith(".py"),
+            path_filter=config.is_python_source,
         )
 
         # Chunk files
-        all_chunks = []
+        all_chunks: list[CodeChunk] = []
         for file_path, content in snapshot.items():
-            all_chunks.extend(chunk_file(file_path, content, strategy=strategy))
+            if strategy == "file":
+                all_chunks.extend(chunk_whole_file(file_path, content))
+            else:
+                all_chunks.extend(chunk_file(file_path, content, strategy=strategy))
 
         # Index and search
         index = BM25Index(all_chunks)
@@ -133,11 +168,18 @@ def evaluate_retrieval(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate code retrieval on tasks/dev.json")
-    parser.add_argument("--strategy", choices=["ast", "fixed"], default="ast")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/marimo.toml"),
+        help="Path to repository configuration TOML file",
+    )
+    parser.add_argument("--strategy", choices=["ast", "fixed", "file"], default="ast")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of tasks to evaluate")
     args = parser.parse_args()
 
-    evaluate_retrieval(strategy=args.strategy, limit=args.limit)
+    config = load_config(args.config)
+    evaluate_retrieval(strategy=args.strategy, limit=args.limit, config=config)
 
 
 if __name__ == "__main__":
