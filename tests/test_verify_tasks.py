@@ -3,9 +3,11 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from dataset.config import RepoConfig, load_config
 from dataset.config import TestRunnerSettings as RunnerSettings
-from dataset.verify_tasks import run_tests
+from dataset.verify_tasks import run_tests, verify
 
 
 def test_run_tests_uses_config_parameters(tmp_path: Path) -> None:
@@ -64,3 +66,18 @@ def test_run_tests_uses_config_parameters(tmp_path: Path) -> None:
     assert "--python" in cmd
     assert cmd[cmd.index("--python") + 1] == "3.12"
     assert "pytest-custom" in cmd
+
+
+def test_verify_enforces_safety_against_root_repo() -> None:
+    """Ensure verify raises AssertionError if directed at the root repository checkout."""
+    task = {"pr": 1, "issue": 1, "merge_commit_sha": "abc", "test_files": ["tests/test_a.py"]}
+    with pytest.raises(AssertionError, match="must not run in the root repository"):
+        verify(task, groups=[], repo_dir=Path.cwd())
+
+
+def test_verify_enforces_safety_against_non_git_dir(tmp_path: Path) -> None:
+    """Ensure verify raises AssertionError if directed at a directory without .git."""
+    task = {"pr": 1, "issue": 1, "merge_commit_sha": "abc", "test_files": ["tests/test_a.py"]}
+    with pytest.raises(AssertionError, match="is not a git clone"):
+        verify(task, groups=[], repo_dir=tmp_path)
+

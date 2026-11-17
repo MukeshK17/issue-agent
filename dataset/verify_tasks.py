@@ -111,6 +111,10 @@ def verify(
     repo_dir: Path = MARIMO,
     logs_dir: Path = LOGS,
 ) -> dict[str, Any]:
+    # safety: destructive git commands must only run in the sandboxed clone, never root repo
+    assert repo_dir.resolve() != Path.cwd().resolve(), "Destructive git operations must not run in the root repository"
+    assert (repo_dir / ".git").exists(), f"{repo_dir} is not a git clone"
+
     rec: dict[str, Any] = {
         "pr": t["pr"],
         "issue": t["issue"],
@@ -179,9 +183,25 @@ def main() -> None:
 
     config = load_config(args.config)
 
-    # safety: git reset --hard must only ever run inside the clone
-    assert (MARIMO / ".git").exists(), "data/marimo is not a git clone; run from the repo root"
-    assert MARIMO.resolve().name == "marimo" and MARIMO.resolve().parent.name == "data"
+    # Derive clone and artifact directories from config
+    config_data_dir = Path(config.paths.data_dir)
+    if (config_data_dir / ".git").exists():
+        repo_dir = config_data_dir
+        artifacts_dir = config_data_dir.parent if config_data_dir.parent.name == "data" else config_data_dir
+    elif (config_data_dir / config.repository.repo / ".git").exists():
+        repo_dir = config_data_dir / config.repository.repo
+        artifacts_dir = config_data_dir
+    else:
+        repo_dir = MARIMO
+        artifacts_dir = Path("data")
+
+    # safety: git reset --hard must only ever run inside the clone, never root repository
+    assert repo_dir.resolve() != Path.cwd().resolve(), "Destructive git operations must not run in the root repository"
+    assert (repo_dir / ".git").exists(), f"{repo_dir} is not a git clone; run from the repo root"
+
+    tasks_file = artifacts_dir / "tasks_candidates.json"
+    out_file = artifacts_dir / "verified_tasks.json"
+    logs_dir = artifacts_dir / "logs"
 
     groups: list[str] = []
     for g in config.test_runner.default_groups:
@@ -190,13 +210,13 @@ def main() -> None:
         for g in config.test_runner.optional_groups:
             groups.extend(["--group", g])
 
-    tasks = json.loads(TASKS.read_text(encoding="utf-8"))
+    tasks = json.loads(tasks_file.read_text(encoding="utf-8"))
     if not args.all:
         tasks = [t for t in tasks if t["title_is_fix"] and not t["mentions_fix_location"]]
     if args.limit:
         tasks = tasks[: args.limit]
 
-    done = {r["pr"]: r for r in json.loads(OUT.read_text(encoding="utf-8"))} if OUT.exists() else {}
+    done = {r["pr"]: r for r in json.loads(out_file.read_text(encoding="utf-8"))} if out_file.exists() else {}
     if args.redo:
         done = {pr: r for pr, r in done.items() if r["verdict"] == "ok"}
     todo = [t for t in tasks if t["pr"] not in done]
@@ -205,14 +225,14 @@ def main() -> None:
 
     try:
         for i, t in enumerate(todo, 1):
-            rec = verify(t, groups, config=config)
+            rec = verify(t, groups, config=config, repo_dir=repo_dir, logs_dir=logs_dir)
             done[t["pr"]] = rec
-            OUT.write_text(json.dumps(list(done.values()), indent=1), encoding="utf-8")
+            out_file.write_text(json.dumps(list(done.values()), indent=1), encoding="utf-8")
             print(f"[{i}/{len(todo)}] PR {t['pr']} -> {rec['verdict']}", flush=True)
     finally:
         try:
-            git("reset", "--hard", "-q")
-            git("checkout", "-q", config.repository.default_branch)
+            git("reset", "--hard", "-q", cwd=repo_dir)
+            git("checkout", "-q", config.repository.default_branch, cwd=repo_dir)
         except RuntimeError as e:
             print(f"could not return to {config.repository.default_branch}:", e)
 
