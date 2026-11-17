@@ -67,7 +67,7 @@ def evaluate_retrieval(
         elif (cfg_data_dir / config.repository.repo / ".git").exists():
             repo_path = cfg_data_dir / config.repository.repo
         else:
-            repo_path = MARIMO_REPO_PATH
+            repo_path = cfg_data_dir
 
     if not tasks_path.exists():
         print(f"Error: {tasks_path} not found.", file=sys.stderr)

@@ -62,3 +62,31 @@ def test_evaluate_retrieval_offline(tmp_path: Path) -> None:
     assert metrics["Recall@1"] == 1.0
     assert metrics["HitRate@1"] == 1.0
     assert metrics["MRR"] == 1.0
+
+
+def test_evaluate_retrieval_resolves_configured_repo_path(tmp_path: Path) -> None:
+    tasks = [
+        {
+            "pr": 888,
+            "base_sha": "base456",
+            "issue_title": "Title",
+            "issue_body": "Body",
+            "source_files": ["src/app.py"],
+        }
+    ]
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(json.dumps(tasks), encoding="utf-8")
+
+    repo_dir = tmp_path / "custom_repo"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".git").mkdir()
+
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(repo_dir)),
+    )
+
+    with patch("evals.eval_retrieval.get_repo_snapshot", return_value={"src/app.py": "def Title():\n    Body = 1\n"}):
+        metrics = evaluate_retrieval(tasks_path=tasks_file, config=custom_config)
+    assert metrics["Recall@1"] == 1.0
+
