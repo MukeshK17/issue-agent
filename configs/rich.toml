@@ -1,0 +1,21 @@
+# Configuration for Textualize/rich repository
+[repository]
+owner = "Textualize"
+repo = "rich"
+default_branch = "master"
+
+[paths]
+source_prefix = "rich/"
+test_prefix = "tests/"
+data_dir = "data/rich"
+
+[test_runner]
+command = "pytest"
+python_version = "3.12"
+default_groups = []
+optional_groups = []
+timeout = 300
+
+[filters]
+max_files = 5
+placeholders = []

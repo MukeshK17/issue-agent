@@ -34,6 +34,33 @@ def test_load_config_example() -> None:
     assert config.paths.test_prefix == "tests/"
 
 
+def test_load_config_rich() -> None:
+    config = load_config(Path("configs/rich.toml"))
+    assert config.repository.owner == "Textualize"
+    assert config.repository.repo == "rich"
+    assert config.repository.default_branch == "master"
+    assert config.paths.source_prefix == "rich/"
+    assert config.paths.test_prefix == "tests/"
+    assert config.paths.data_dir == "data/rich"
+    assert config.test_runner.command == "pytest"
+    assert config.test_runner.python_version == "3.12"
+    assert config.is_python_source("rich/console.py") is True
+    assert config.is_python_test("tests/test_console.py") is True
+
+
+def test_all_toml_configs_valid() -> None:
+    configs_dir = Path("configs")
+    toml_files = list(configs_dir.glob("*.toml"))
+    assert len(toml_files) >= 3
+    for toml_path in toml_files:
+        config = load_config(toml_path)
+        assert isinstance(config, RepoConfig)
+        assert config.repository.owner
+        assert config.repository.repo
+        assert config.paths.source_prefix.endswith("/")
+        assert config.paths.test_prefix.endswith("/")
+
+
 def test_config_path_helpers() -> None:
     config = load_config()
     assert config.is_python_test("tests/test_core.py") is True
