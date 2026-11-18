@@ -20,7 +20,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from dataset.config import RepoConfig, load_config
 from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
-
 from retrieval.bm25 import BM25Index
 from retrieval.chunking import CodeChunk, chunk_file
 from retrieval.snapshot import get_repo_snapshot
