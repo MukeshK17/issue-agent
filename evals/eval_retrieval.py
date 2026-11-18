@@ -151,6 +151,7 @@ def evaluate_retrieval(
                 "task_id": task_id,
                 "pr": pr,
                 "issue_title": task.get("issue_title", ""),
+                "issue_body": task.get("issue_body", ""),
                 "ground_truth_files": gt_files,
                 "top_k_retrieved_files": ranked_files[:10],
                 "first_hit_rank": first_hit_rank,

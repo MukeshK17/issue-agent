@@ -68,6 +68,8 @@ def analyze_eval_results(
     """Analyze evaluation results and produce structured diagnostic summaries."""
     if "tasks" not in eval_data or "summary" not in eval_data:
         raise ValueError("Invalid evaluation JSON: missing 'tasks' or 'summary' keys")
+    if top_n_misses is not None and top_n_misses < 0:
+        raise ValueError("top_n_misses must be non-negative")
 
     tasks: list[dict[str, Any]] = eval_data["tasks"]
     summary: dict[str, Any] = eval_data["summary"]
@@ -81,9 +83,14 @@ def analyze_eval_results(
         category = categorize_task(first_hit_rank)
         gt_files = task.get("ground_truth_files", [])
         issue_title = task.get("issue_title", "")
+        issue_body = task.get("issue_body", "")
+        issue_text = "\n".join(text for text in (issue_title, issue_body) if text)
 
-        overlap_score, shared_tokens = compute_path_overlap(issue_title, gt_files)
-        diagnosis = diagnose_failure(first_hit_rank, overlap_score, shared_tokens)
+        overlap_score, shared_tokens = compute_path_overlap(issue_text, gt_files)
+        if category == "complete_hit":
+            diagnosis = "Complete Hit: Relevant file retrieved at rank #1."
+        else:
+            diagnosis = diagnose_failure(first_hit_rank, overlap_score, shared_tokens)
 
         enriched_task = {
             **task,
@@ -232,6 +239,8 @@ def main() -> None:
         help="Limit number of detailed miss diagnostics to display",
     )
     args = parser.parse_args()
+    if args.top_n is not None and args.top_n < 0:
+        parser.error("--top-n must be non-negative")
 
     if not args.input.exists():
         print(f"Error: Input file '{args.input}' not found.", file=sys.stderr)

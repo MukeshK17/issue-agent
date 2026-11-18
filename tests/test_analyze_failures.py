@@ -59,6 +59,11 @@ def test_analyze_eval_results_invalid_format() -> None:
         analyze_eval_results({})
 
 
+def test_analyze_eval_results_negative_top_n() -> None:
+    with pytest.raises(ValueError, match="non-negative"):
+        analyze_eval_results({"summary": {}, "tasks": []}, top_n_misses=-1)
+
+
 def test_analyze_eval_results_offline() -> None:
     eval_data = {
         "summary": {
@@ -72,6 +77,7 @@ def test_analyze_eval_results_offline() -> None:
                 "task_id": "task-1",
                 "pr": 101,
                 "issue_title": "Fix router crash",
+                "issue_body": "Router fails during deep path matching",
                 "ground_truth_files": ["src/router.py"],
                 "top_k_retrieved_files": ["src/router.py", "src/other.py"],
                 "first_hit_rank": 1,
@@ -80,6 +86,7 @@ def test_analyze_eval_results_offline() -> None:
                 "task_id": "task-2",
                 "pr": 102,
                 "issue_title": "Update button styles",
+                "issue_body": "Button text color and border radius are inconsistent",
                 "ground_truth_files": ["src/ui/button.py"],
                 "top_k_retrieved_files": ["src/ui/card.py", "src/ui/button.py"],
                 "first_hit_rank": 2,
@@ -88,6 +95,7 @@ def test_analyze_eval_results_offline() -> None:
                 "task_id": "task-3",
                 "pr": 103,
                 "issue_title": "Database connection pool timeout",
+                "issue_body": "Pool contention causes retry storms under load",
                 "ground_truth_files": ["src/db/pool.py"],
                 "top_k_retrieved_files": ["src/ui/slider.py"],
                 "first_hit_rank": None,
@@ -105,11 +113,36 @@ def test_analyze_eval_results_offline() -> None:
     assert stats["partial_hits"]["mean_rank"] == 2.0
     assert stats["complete_misses"]["count"] == 1
 
+    hit = analysis["complete_hits"][0]
+    assert hit["diagnosis"] == "Complete Hit: Relevant file retrieved at rank #1."
+
     assert len(analysis["complete_misses"]) == 1
     miss = analysis["complete_misses"][0]
     assert miss["pr"] == 103
     assert "Ranking Degradation" in miss["diagnosis"]
     assert "pool" in miss["diagnosis"]
+
+
+def test_analyze_eval_results_uses_issue_body_for_overlap() -> None:
+    eval_data = {
+        "summary": {"strategy": "ast"},
+        "tasks": [
+            {
+                "task_id": "task-body",
+                "pr": 104,
+                "issue_title": "UI polish request",
+                "issue_body": "Fix database pool exhaustion in worker scheduler",
+                "ground_truth_files": ["src/db/pool.py"],
+                "top_k_retrieved_files": ["src/ui/slider.py"],
+                "first_hit_rank": None,
+            }
+        ],
+    }
+
+    analysis = analyze_eval_results(eval_data)
+    miss = analysis["complete_misses"][0]
+    assert "Ranking Degradation" in miss["diagnosis"]
+    assert "pool" in miss["shared_tokens"]
 
 
 def test_format_reports_and_cli_main(tmp_path: Path, monkeypatch) -> None:
@@ -125,6 +158,7 @@ def test_format_reports_and_cli_main(tmp_path: Path, monkeypatch) -> None:
                 "task_id": "task-1",
                 "pr": 201,
                 "issue_title": "Fix chart render error",
+                "issue_body": "Chart parser crashes for invalid legend payloads",
                 "ground_truth_files": ["src/chart.py"],
                 "top_k_retrieved_files": ["src/chart.py"],
                 "first_hit_rank": 1,
@@ -133,6 +167,7 @@ def test_format_reports_and_cli_main(tmp_path: Path, monkeypatch) -> None:
                 "task_id": "task-2",
                 "pr": 202,
                 "issue_title": "Fix markdown parse issue",
+                "issue_body": "Parser falls back to plain text for nested lists",
                 "ground_truth_files": ["src/md.py"],
                 "top_k_retrieved_files": ["src/utils.py"],
                 "first_hit_rank": None,
@@ -170,3 +205,12 @@ def test_main_cli_missing_input(tmp_path: Path, monkeypatch) -> None:
     with pytest.raises(SystemExit) as exc_info:
         main()
     assert exc_info.value.code == 1
+
+
+def test_main_cli_rejects_negative_top_n(tmp_path: Path, monkeypatch) -> None:
+    in_file = tmp_path / "eval_out.json"
+    in_file.write_text(json.dumps({"summary": {}, "tasks": []}), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["analyze_failures.py", "--input", str(in_file), "--top-n", "-1"])
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+    assert exc_info.value.code == 2
