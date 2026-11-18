@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from dataset.config import PathSettings, RepoConfig, RepositorySettings
 from evals.eval_retrieval import chunk_whole_file, evaluate_retrieval
 
@@ -162,7 +164,7 @@ def test_evaluate_retrieval_writes_structured_output_json(tmp_path: Path) -> Non
     assert "src/ui/slider.py" in task_res["top_k_retrieved_files"]
 
 
-def test_main_cli_output_flag(tmp_path: Path, monkeypatch) -> None:
+def test_main_cli_output_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from evals.eval_retrieval import main
 
     out_file = tmp_path / "cli_out.json"
@@ -195,7 +197,9 @@ test_prefix = "tests/"
         assert kwargs["output_path"] == out_file
 
 
-def test_evaluate_retrieval_does_not_print_duration_without_output(tmp_path: Path, capsys) -> None:
+def test_evaluate_retrieval_does_not_print_duration_without_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     tasks = [
         {
             "pr": 778,
