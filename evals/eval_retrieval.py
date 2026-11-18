@@ -9,7 +9,9 @@ Run from repository root:  python3 evals/eval_retrieval.py [--limit 5] [--strate
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 # Ensure repo root is accessible for imports when invoked directly as a script
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -55,8 +57,10 @@ def evaluate_retrieval(
     strategy: str = "ast",
     limit: int | None = None,
     config: RepoConfig | None = None,
-) -> dict[str, float]:
+    output_path: Path | str | None = None,
+) -> dict[str, Any]:
     """Run retrieval benchmark evaluation against tasks in tasks_path."""
+    start_time = time.perf_counter()
     if config is None:
         config = load_config()
 
@@ -87,12 +91,14 @@ def evaluate_retrieval(
     hit_5_list: list[float] = []
     hit_10_list: list[float] = []
     mrr_list: list[float] = []
+    task_results: list[dict[str, Any]] = []
 
     print(f"Evaluating BM25 retrieval on {len(tasks)} tasks (chunking strategy: {strategy})...")
     print(f"Repository source prefix: {config.paths.source_prefix}")
 
     for idx, task in enumerate(tasks, 1):
         pr = task["pr"]
+        task_id = task.get("task_id", f"pr-{pr}")
         base_sha = task["base_sha"]
         gt_files = task.get("source_files", [])
         if not gt_files:
@@ -134,12 +140,37 @@ def evaluate_retrieval(
         hit_10_list.append(h10)
         mrr_list.append(mrr)
 
+        first_hit_rank: int | None = None
+        for r_idx, f in enumerate(ranked_files, start=1):
+            if f in gt_files:
+                first_hit_rank = r_idx
+                break
+
+        task_results.append(
+            {
+                "task_id": task_id,
+                "pr": pr,
+                "issue_title": task.get("issue_title", ""),
+                "ground_truth_files": gt_files,
+                "top_k_retrieved_files": ranked_files[:10],
+                "first_hit_rank": first_hit_rank,
+                "hit@1": h1,
+                "hit@5": h5,
+                "hit@10": h10,
+                "recall@1": r1,
+                "recall@5": r5,
+                "recall@10": r10,
+                "mrr": mrr,
+            }
+        )
+
         print(
             f"  [{idx}/{len(tasks)}] PR {pr:<5} | Hit@1: {h1:.0f} | Hit@5: {h5:.0f} | Hit@10: {h10:.0f} | MRR: {mrr:.3f}"
         )
 
+    duration = round(time.perf_counter() - start_time, 2)
     n = max(len(recall_1_list), 1)
-    metrics = {
+    metrics: dict[str, Any] = {
         "Recall@1": sum(recall_1_list) / n,
         "Recall@5": sum(recall_5_list) / n,
         "Recall@10": sum(recall_10_list) / n,
@@ -147,13 +178,17 @@ def evaluate_retrieval(
         "HitRate@5": sum(hit_5_list) / n,
         "HitRate@10": sum(hit_10_list) / n,
         "MRR": sum(mrr_list) / n,
+        "tasks_evaluated": len(recall_1_list),
+        "strategy": strategy,
+        "duration_seconds": duration,
     }
 
     print("\n==============================================")
     print("      RETRIEVAL BENCHMARK RESULTS (DEV)       ")
     print("==============================================")
-    print(f"Tasks Evaluated : {len(recall_1_list)}")
+    print(f"Tasks Evaluated : {metrics['tasks_evaluated']}")
     print(f"Chunking Mode   : {strategy}")
+    print(f"Duration        : {duration:.2f}s")
     print(f"HitRate@1       : {metrics['HitRate@1'] * 100:.1f}%")
     print(f"HitRate@5       : {metrics['HitRate@5'] * 100:.1f}%")
     print(f"HitRate@10      : {metrics['HitRate@10'] * 100:.1f}%")
@@ -162,6 +197,16 @@ def evaluate_retrieval(
     print(f"Recall@10       : {metrics['Recall@10'] * 100:.1f}%")
     print(f"MRR             : {metrics['MRR']:.4f}")
     print("==============================================")
+
+    if output_path is not None:
+        out_file = Path(output_path)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        artifact = {
+            "summary": metrics,
+            "tasks": task_results,
+        }
+        out_file.write_text(json.dumps(artifact, indent=2), encoding="utf-8")
+        print(f"Saved structured evaluation results to {out_file}")
 
     return metrics
 
@@ -176,10 +221,17 @@ def main() -> None:
     )
     parser.add_argument("--strategy", choices=["ast", "fixed", "file"], default="ast")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of tasks to evaluate")
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        default=None,
+        help="Path to write structured JSON evaluation results",
+    )
     args = parser.parse_args()
 
     config = load_config(args.config)
-    evaluate_retrieval(strategy=args.strategy, limit=args.limit, config=config)
+    evaluate_retrieval(strategy=args.strategy, limit=args.limit, config=config, output_path=args.output)
 
 
 if __name__ == "__main__":
