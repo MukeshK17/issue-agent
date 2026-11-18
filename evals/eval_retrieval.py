@@ -18,16 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-try:
-    from dataset.config import RepoConfig, load_config
-except ImportError:
-    from config import RepoConfig, load_config
-
-try:
-    from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
-except ImportError:
-    from metrics import hit_at_k, recall_at_k, reciprocal_rank
-
+from dataset.config import RepoConfig, load_config
+from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
 from retrieval.bm25 import BM25Index
 from retrieval.chunking import CodeChunk, chunk_file
 from retrieval.snapshot import get_repo_snapshot

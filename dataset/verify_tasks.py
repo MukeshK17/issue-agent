@@ -10,16 +10,18 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-try:
-    from dataset.config import RepoConfig, load_config
-except ImportError:
-    from config import RepoConfig, load_config
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from dataset.config import RepoConfig, load_config
 
 MARIMO = Path("data/marimo")
 TASKS = Path("data/tasks_candidates.json")
@@ -134,8 +136,8 @@ def verify(
         rec.update(verdict="git_error", detail=str(e))
         return rec
     before, err = run_tests(t["test_files"], groups, log_path=before_log, config=config, cwd=repo_dir)
-    if err:
-        rec.update(verdict="run_error_before", detail=err)
+    if err or before is None:
+        rec.update(verdict="run_error_before", detail=err or "no test results parsed")
         return rec
     try:
         git("reset", "--hard", "-q", cwd=repo_dir)
@@ -144,8 +146,8 @@ def verify(
         rec.update(verdict="git_error", detail=str(e))
         return rec
     after, err = run_tests(t["test_files"], groups, log_path=after_log, config=config, cwd=repo_dir)
-    if err:
-        rec.update(verdict="run_error_after", detail=err)
+    if err or after is None:
+        rec.update(verdict="run_error_after", detail=err or "no test results parsed")
         return rec
 
     f2p = flips(before, after)

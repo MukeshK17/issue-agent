@@ -5,19 +5,19 @@ Run from the repo root:  python3 dataset/fetch_issues.py
 
 import argparse
 import json
+import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import requests
 
-# Support importing both as a package module and running directly as a script
-try:
-    from dataset.config import RepoConfig, load_config
-    from dataset.github_client import headers
-except ImportError:
-    from config import RepoConfig, load_config
-    from github_client import headers
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from dataset.config import RepoConfig, load_config
+from dataset.github_client import headers
 
 # Default fallback values (overridden by RepoConfig)
 OWNER, REPO = "marimo-team", "marimo"
@@ -35,7 +35,7 @@ def get_issue(
     issues_dir.mkdir(parents=True, exist_ok=True)
     cache = issues_dir / f"{n}.json"
     if cache.exists():
-        return json.loads(cache.read_text(encoding="utf-8"))
+        return cast(dict[str, Any], json.loads(cache.read_text(encoding="utf-8")))
     r = requests.get(
         f"https://api.github.com/repos/{owner}/{repo}/issues/{n}",
         headers=headers,

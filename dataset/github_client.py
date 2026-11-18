@@ -37,7 +37,7 @@ def paged(
     limit: int | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Yield items across pages, following GitHub's Link header."""
-    params_dict = dict(params or {}, per_page=100)
+    params_dict: dict[str, Any] | None = dict(params or {}, per_page=100)
     n = 0
     while url:
         r = get(url, params_dict)
