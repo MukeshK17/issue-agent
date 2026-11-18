@@ -188,7 +188,8 @@ def evaluate_retrieval(
     print("==============================================")
     print(f"Tasks Evaluated : {metrics['tasks_evaluated']}")
     print(f"Chunking Mode   : {strategy}")
-    print(f"Duration        : {duration:.2f}s")
+    if output_path is not None:
+        print(f"Duration        : {duration:.2f}s")
     print(f"HitRate@1       : {metrics['HitRate@1'] * 100:.1f}%")
     print(f"HitRate@5       : {metrics['HitRate@5'] * 100:.1f}%")
     print(f"HitRate@10      : {metrics['HitRate@10'] * 100:.1f}%")
@@ -201,8 +202,15 @@ def evaluate_retrieval(
     if output_path is not None:
         out_file = Path(output_path)
         out_file.parent.mkdir(parents=True, exist_ok=True)
+        summary = {
+            **metrics,
+            "recall@1": metrics["Recall@1"],
+            "recall@5": metrics["Recall@5"],
+            "recall@10": metrics["Recall@10"],
+            "mrr": metrics["MRR"],
+        }
         artifact = {
-            "summary": metrics,
+            "summary": summary,
             "tasks": task_results,
         }
         out_file.write_text(json.dumps(artifact, indent=2), encoding="utf-8")

@@ -142,6 +142,10 @@ def test_evaluate_retrieval_writes_structured_output_json(tmp_path: Path) -> Non
     assert "duration_seconds" in data["summary"]
     assert data["summary"]["Recall@1"] == 1.0
     assert data["summary"]["MRR"] == 1.0
+    assert data["summary"]["recall@1"] == 1.0
+    assert data["summary"]["recall@5"] == 1.0
+    assert data["summary"]["recall@10"] == 1.0
+    assert data["summary"]["mrr"] == 1.0
 
     # Verify per-task breakdown
     assert "tasks" in data
@@ -189,5 +193,37 @@ test_prefix = "tests/"
         assert kwargs["strategy"] == "file"
         assert kwargs["output_path"] == out_file
 
+
+def test_evaluate_retrieval_does_not_print_duration_without_output(tmp_path: Path, capsys) -> None:
+    tasks = [
+        {
+            "pr": 778,
+            "base_sha": "base778",
+            "issue_title": "Fix input component",
+            "issue_body": "Input does not update value",
+            "source_files": ["src/ui/input.py"],
+        }
+    ]
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(json.dumps(tasks), encoding="utf-8")
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".git").mkdir()
+
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(repo_dir)),
+    )
+
+    mock_snapshot = {
+        "src/ui/input.py": "class Input:\n    def update(self):\n        pass\n",
+    }
+
+    with patch("evals.eval_retrieval.get_repo_snapshot", return_value=mock_snapshot):
+        evaluate_retrieval(tasks_path=tasks_file, repo_path=repo_dir, strategy="ast", config=custom_config)
+
+    stdout = capsys.readouterr().out
+    assert "Duration        :" not in stdout
 
 
