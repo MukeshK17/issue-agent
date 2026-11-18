@@ -154,6 +154,7 @@ def test_evaluate_retrieval_writes_structured_output_json(tmp_path: Path) -> Non
     assert task_res["task_id"] == "marimo-task-1"
     assert task_res["pr"] == 777
     assert task_res["issue_title"] == "Fix slider component"
+    assert task_res["issue_body"] == "Slider does not update value"
     assert task_res["ground_truth_files"] == ["src/ui/slider.py"]
     assert task_res["first_hit_rank"] == 1
     assert task_res["hit@1"] == 1.0
@@ -225,5 +226,4 @@ def test_evaluate_retrieval_does_not_print_duration_without_output(tmp_path: Pat
 
     stdout = capsys.readouterr().out
     assert "Duration        :" not in stdout
-
 
