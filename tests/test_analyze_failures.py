@@ -145,7 +145,7 @@ def test_analyze_eval_results_uses_issue_body_for_overlap() -> None:
     assert "pool" in miss["shared_tokens"]
 
 
-def test_format_reports_and_cli_main(tmp_path: Path, monkeypatch) -> None:
+def test_format_reports_and_cli_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     eval_data = {
         "summary": {
             "strategy": "file",
@@ -199,7 +199,7 @@ def test_format_reports_and_cli_main(tmp_path: Path, monkeypatch) -> None:
     assert "Retrieval Failure & Diagnostics Report" in out_md.read_text(encoding="utf-8")
 
 
-def test_main_cli_missing_input(tmp_path: Path, monkeypatch) -> None:
+def test_main_cli_missing_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     missing = tmp_path / "nonexistent.json"
     monkeypatch.setattr("sys.argv", ["analyze_failures.py", "--input", str(missing)])
     with pytest.raises(SystemExit) as exc_info:
@@ -207,7 +207,7 @@ def test_main_cli_missing_input(tmp_path: Path, monkeypatch) -> None:
     assert exc_info.value.code == 1
 
 
-def test_main_cli_rejects_negative_top_n(tmp_path: Path, monkeypatch) -> None:
+def test_main_cli_rejects_negative_top_n(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     in_file = tmp_path / "eval_out.json"
     in_file.write_text(json.dumps({"summary": {}, "tasks": []}), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["analyze_failures.py", "--input", str(in_file), "--top-n", "-1"])
