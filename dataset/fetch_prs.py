@@ -9,17 +9,17 @@ import argparse
 import json
 import os
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-# Support importing both as a package module and running directly as a script
-try:
-    from dataset.config import RepoConfig, load_config
-    from dataset.github_client import get, paged, token
-except ImportError:
-    from config import RepoConfig, load_config
-    from github_client import get, paged, token
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from dataset.config import RepoConfig, load_config
+from dataset.github_client import get, paged, token
 
 # Default fallback values (overridden by RepoConfig)
 OWNER, REPO = "marimo-team", "marimo"
@@ -56,7 +56,7 @@ def changed_files(
     files_dir.mkdir(parents=True, exist_ok=True)
     cache = files_dir / f"{number}.json"
     if cache.exists():
-        return json.loads(cache.read_text())
+        return cast(list[dict[str, Any]], json.loads(cache.read_text()))
     files = [
         {"path": f["filename"], "status": f["status"]}
         for f in paged(f"{api}/pulls/{number}/files")
