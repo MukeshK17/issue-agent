@@ -90,3 +90,140 @@ def test_evaluate_retrieval_resolves_configured_repo_path(tmp_path: Path) -> Non
         metrics = evaluate_retrieval(tasks_path=tasks_file, config=custom_config)
     assert metrics["Recall@1"] == 1.0
 
+
+def test_evaluate_retrieval_writes_structured_output_json(tmp_path: Path) -> None:
+    tasks = [
+        {
+            "task_id": "marimo-task-1",
+            "pr": 777,
+            "base_sha": "base777",
+            "issue_title": "Fix slider component",
+            "issue_body": "Slider does not update value",
+            "source_files": ["src/ui/slider.py"],
+        }
+    ]
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(json.dumps(tasks), encoding="utf-8")
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".git").mkdir()
+
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(repo_dir)),
+    )
+
+    mock_snapshot = {
+        "src/ui/slider.py": "class Slider:\n    def update(self):\n        pass\n",
+        "src/ui/button.py": "class Button:\n    pass\n",
+    }
+
+    out_file = tmp_path / "results" / "dev_retrieval.json"
+
+    with patch("evals.eval_retrieval.get_repo_snapshot", return_value=mock_snapshot):
+        metrics = evaluate_retrieval(
+            tasks_path=tasks_file,
+            repo_path=repo_dir,
+            strategy="ast",
+            config=custom_config,
+            output_path=out_file,
+        )
+
+    assert metrics["Recall@1"] == 1.0
+    assert metrics["tasks_evaluated"] == 1
+    assert out_file.exists()
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+
+    # Verify summary section
+    assert "summary" in data
+    assert data["summary"]["tasks_evaluated"] == 1
+    assert data["summary"]["strategy"] == "ast"
+    assert "duration_seconds" in data["summary"]
+    assert data["summary"]["Recall@1"] == 1.0
+    assert data["summary"]["MRR"] == 1.0
+    assert data["summary"]["recall@1"] == 1.0
+    assert data["summary"]["recall@5"] == 1.0
+    assert data["summary"]["recall@10"] == 1.0
+    assert data["summary"]["mrr"] == 1.0
+
+    # Verify per-task breakdown
+    assert "tasks" in data
+    assert len(data["tasks"]) == 1
+    task_res = data["tasks"][0]
+    assert task_res["task_id"] == "marimo-task-1"
+    assert task_res["pr"] == 777
+    assert task_res["issue_title"] == "Fix slider component"
+    assert task_res["ground_truth_files"] == ["src/ui/slider.py"]
+    assert task_res["first_hit_rank"] == 1
+    assert task_res["hit@1"] == 1.0
+    assert task_res["recall@1"] == 1.0
+    assert "src/ui/slider.py" in task_res["top_k_retrieved_files"]
+
+
+def test_main_cli_output_flag(tmp_path: Path, monkeypatch) -> None:
+    from evals.eval_retrieval import main
+
+    out_file = tmp_path / "cli_out.json"
+    cfg_file = tmp_path / "test.toml"
+    cfg_file.write_text(
+        """
+[repository]
+owner = "test-owner"
+repo = "test-repo"
+
+[paths]
+source_prefix = "src/"
+test_prefix = "tests/"
+""",
+        encoding="utf-8",
+    )
+
+    with patch("evals.eval_retrieval.load_config") as mock_load, patch(
+        "evals.eval_retrieval.evaluate_retrieval"
+    ) as mock_eval:
+        monkeypatch.setattr(
+            "sys.argv",
+            ["eval_retrieval.py", "--config", str(cfg_file), "--strategy", "file", "--output", str(out_file)],
+        )
+        main()
+        mock_load.assert_called_once_with(cfg_file)
+        mock_eval.assert_called_once()
+        _, kwargs = mock_eval.call_args
+        assert kwargs["strategy"] == "file"
+        assert kwargs["output_path"] == out_file
+
+
+def test_evaluate_retrieval_does_not_print_duration_without_output(tmp_path: Path, capsys) -> None:
+    tasks = [
+        {
+            "pr": 778,
+            "base_sha": "base778",
+            "issue_title": "Fix input component",
+            "issue_body": "Input does not update value",
+            "source_files": ["src/ui/input.py"],
+        }
+    ]
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(json.dumps(tasks), encoding="utf-8")
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".git").mkdir()
+
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(repo_dir)),
+    )
+
+    mock_snapshot = {
+        "src/ui/input.py": "class Input:\n    def update(self):\n        pass\n",
+    }
+
+    with patch("evals.eval_retrieval.get_repo_snapshot", return_value=mock_snapshot):
+        evaluate_retrieval(tasks_path=tasks_file, repo_path=repo_dir, strategy="ast", config=custom_config)
+
+    stdout = capsys.readouterr().out
+    assert "Duration        :" not in stdout
+
+
