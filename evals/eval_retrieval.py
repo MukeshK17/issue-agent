@@ -22,6 +22,7 @@ from dataset.config import RepoConfig, load_config
 from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
 from retrieval.bm25 import BM25Index
 from retrieval.chunking import CodeChunk, chunk_file
+from retrieval.hybrid import reciprocal_rank_fusion
 from retrieval.query_expansion import expand_query
 from retrieval.snapshot import get_repo_snapshot
 
@@ -105,21 +106,35 @@ def evaluate_retrieval(
             path_filter=config.is_python_source,
         )
 
-        # Chunk files
-        all_chunks: list[CodeChunk] = []
-        for file_path, content in snapshot.items():
-            if strategy == "file":
-                all_chunks.extend(chunk_whole_file(file_path, content))
-            else:
-                all_chunks.extend(chunk_file(file_path, content, strategy=strategy))
-
-        # Index and search
-        index = BM25Index(all_chunks)
+        # Build query
         if query_expansion:
             query = expand_query(task.get("issue_title", ""), task.get("issue_body", ""))
         else:
             query = f"{task.get('issue_title', '')}\n{task.get('issue_body', '')}"
-        ranked_files = [f for f, _ in index.rank_files(query, top_k=20)]
+
+        # Chunk files and retrieve
+        ranked_files: list[str]
+        if strategy == "hybrid":
+            ast_chunks: list[CodeChunk] = []
+            file_chunks: list[CodeChunk] = []
+            for file_path, content in snapshot.items():
+                ast_chunks.extend(chunk_file(file_path, content, strategy="ast"))
+                file_chunks.extend(chunk_whole_file(file_path, content))
+            index_ast = BM25Index(ast_chunks)
+            index_file = BM25Index(file_chunks)
+            ast_ranking = index_ast.rank_files(query, top_k=20)
+            file_ranking = index_file.rank_files(query, top_k=20)
+            fused = reciprocal_rank_fusion([ast_ranking, file_ranking])
+            ranked_files = [f for f, _ in fused[:20]]
+        else:
+            all_chunks: list[CodeChunk] = []
+            for file_path, content in snapshot.items():
+                if strategy == "file":
+                    all_chunks.extend(chunk_whole_file(file_path, content))
+                else:
+                    all_chunks.extend(chunk_file(file_path, content, strategy=strategy))
+            index = BM25Index(all_chunks)
+            ranked_files = [f for f, _ in index.rank_files(query, top_k=20)]
 
         r1 = recall_at_k(ranked_files, gt_files, 1)
         r5 = recall_at_k(ranked_files, gt_files, 5)
@@ -225,7 +240,7 @@ def main() -> None:
         default=Path("configs/marimo.toml"),
         help="Path to repository configuration TOML file",
     )
-    parser.add_argument("--strategy", choices=["ast", "fixed", "file"], default="ast")
+    parser.add_argument("--strategy", choices=["ast", "fixed", "file", "hybrid"], default="ast")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of tasks to evaluate")
     parser.add_argument(
         "--output",
