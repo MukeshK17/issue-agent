@@ -22,6 +22,7 @@ from dataset.config import RepoConfig, load_config
 from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
 from retrieval.bm25 import BM25Index
 from retrieval.chunking import CodeChunk, chunk_file
+from retrieval.query_expansion import expand_query
 from retrieval.snapshot import get_repo_snapshot
 
 DEV_SPLIT_PATH = Path("tasks/dev.json")
@@ -50,6 +51,7 @@ def evaluate_retrieval(
     limit: int | None = None,
     config: RepoConfig | None = None,
     output_path: Path | str | None = None,
+    query_expansion: bool = False,
 ) -> dict[str, Any]:
     """Run retrieval benchmark evaluation against tasks in tasks_path."""
     start_time = time.perf_counter()
@@ -113,7 +115,10 @@ def evaluate_retrieval(
 
         # Index and search
         index = BM25Index(all_chunks)
-        query = f"{task['issue_title']}\n{task['issue_body']}"
+        if query_expansion:
+            query = expand_query(task.get("issue_title", ""), task.get("issue_body", ""))
+        else:
+            query = f"{task.get('issue_title', '')}\n{task.get('issue_body', '')}"
         ranked_files = [f for f, _ in index.rank_files(query, top_k=20)]
 
         r1 = recall_at_k(ranked_files, gt_files, 1)
@@ -229,10 +234,21 @@ def main() -> None:
         default=None,
         help="Path to write structured JSON evaluation results",
     )
+    parser.add_argument(
+        "--query-expansion",
+        action="store_true",
+        help="Enable traceback and error signature query expansion",
+    )
     args = parser.parse_args()
 
     config = load_config(args.config)
-    evaluate_retrieval(strategy=args.strategy, limit=args.limit, config=config, output_path=args.output)
+    evaluate_retrieval(
+        strategy=args.strategy,
+        limit=args.limit,
+        config=config,
+        output_path=args.output,
+        query_expansion=args.query_expansion,
+    )
 
 
 if __name__ == "__main__":

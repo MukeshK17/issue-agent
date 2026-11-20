@@ -231,3 +231,58 @@ def test_evaluate_retrieval_does_not_print_duration_without_output(
     stdout = capsys.readouterr().out
     assert "Duration        :" not in stdout
 
+
+def test_evaluate_retrieval_with_query_expansion(tmp_path: Path) -> None:
+    tasks = [
+        {
+            "pr": 999,
+            "base_sha": "base123",
+            "issue_title": "Traceback bug",
+            "issue_body": "File 'src/router.py', line 12, in route\nAttributeError: foo",
+            "source_files": ["src/router.py"],
+        }
+    ]
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(json.dumps(tasks), encoding="utf-8")
+
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(tmp_path)),
+    )
+
+    mock_snapshot = {
+        "src/router.py": "class Router:\n    def route(self):\n        pass\n",
+    }
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".git").mkdir()
+
+    with patch("evals.eval_retrieval.get_repo_snapshot", return_value=mock_snapshot):
+        metrics = evaluate_retrieval(
+            tasks_path=tasks_file,
+            repo_path=repo_dir,
+            strategy="file",
+            config=custom_config,
+            query_expansion=True,
+        )
+
+    assert metrics["Recall@1"] == 1.0
+
+
+def test_main_cli_query_expansion_flag(tmp_path: Path) -> None:
+    from evals.eval_retrieval import main
+
+    cfg_file = tmp_path / "custom.toml"
+    cfg_file.write_text('[repository]\nowner="org"\nrepo="repo"\n[paths]\nsource_prefix="s/"\ntest_prefix="t/"\n')
+
+    with patch("sys.argv", ["eval_retrieval.py", "--config", str(cfg_file), "--query-expansion"]), \
+         patch("evals.eval_retrieval.load_config") as mock_load, \
+         patch("evals.eval_retrieval.evaluate_retrieval") as mock_eval:
+        main()
+        mock_load.assert_called_once_with(cfg_file)
+        mock_eval.assert_called_once()
+        _, kwargs = mock_eval.call_args
+        assert kwargs["query_expansion"] is True
+
+
