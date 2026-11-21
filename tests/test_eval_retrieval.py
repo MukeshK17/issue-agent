@@ -286,3 +286,43 @@ def test_main_cli_query_expansion_flag(tmp_path: Path) -> None:
         assert kwargs["query_expansion"] is True
 
 
+def test_evaluate_retrieval_hybrid_strategy(tmp_path: Path) -> None:
+    tasks = [
+        {
+            "pr": 1001,
+            "base_sha": "base1001",
+            "issue_title": "Fix calculator division",
+            "issue_body": "divide raises ZeroDivisionError",
+            "source_files": ["src/calculator.py"],
+        }
+    ]
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(json.dumps(tasks), encoding="utf-8")
+
+    custom_config = RepoConfig(
+        repository=RepositorySettings(owner="custom-org", repo="custom-repo"),
+        paths=PathSettings(source_prefix="src/", test_prefix="tests/", data_dir=str(tmp_path)),
+    )
+
+    mock_snapshot = {
+        "src/calculator.py": "def divide(a, b):\n    return a / b\n",
+        "src/printer.py": "def print_val(x):\n    print(x)\n",
+    }
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".git").mkdir()
+
+    with patch("evals.eval_retrieval.get_repo_snapshot", return_value=mock_snapshot):
+        metrics = evaluate_retrieval(
+            tasks_path=tasks_file,
+            repo_path=repo_dir,
+            strategy="hybrid",
+            config=custom_config,
+        )
+
+    assert metrics["Recall@1"] == 1.0
+    assert metrics["HitRate@1"] == 1.0
+
+
+
