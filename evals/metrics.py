@@ -32,3 +32,33 @@ def reciprocal_rank(retrieved: list[str], ground_truth: list[str]) -> float:
         if item in gt_set:
             return 1.0 / idx
     return 0.0
+
+
+def rank_biased_precision(
+    retrieved: list[str],
+    ground_truth: list[str],
+    p: float = 0.8,
+    k: int = 10,
+) -> float:
+    """Rank-Biased Precision (RBP) modeling user persistence across ranked results.
+
+    Args:
+        retrieved: List of retrieved file identifiers in ranked order.
+        ground_truth: Set of relevant ground-truth file identifiers.
+        p: Persistence parameter representing probability user continues reading (0 < p < 1).
+        k: Maximum evaluation depth.
+
+    Returns:
+        RBP score bounded between 0.0 and 1.0.
+    """
+    if not ground_truth or not retrieved or k <= 0 or not (0.0 < p < 1.0):
+        return 0.0
+
+    gt_set = set(ground_truth)
+    total = 0.0
+    for idx, item in enumerate(retrieved[:k]):
+        if item in gt_set:
+            total += p**idx
+
+    return (1.0 - p) * total
+
