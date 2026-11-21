@@ -1,6 +1,8 @@
 """Unit tests for evals/metrics.py."""
 
-from evals.metrics import hit_at_k, recall_at_k, reciprocal_rank
+import pytest
+
+from evals.metrics import hit_at_k, rank_biased_precision, recall_at_k, reciprocal_rank
 
 
 def test_recall_at_k() -> None:
@@ -32,3 +34,24 @@ def test_reciprocal_rank() -> None:
     assert reciprocal_rank(["first.py", "target.py"], ground_truth) == 0.5
     assert reciprocal_rank(["a.py", "b.py", "c.py", "target.py"], ground_truth) == 0.25
     assert reciprocal_rank(["a.py", "b.py"], ground_truth) == 0.0
+
+
+def test_rank_biased_precision() -> None:
+    ground_truth = ["target.py"]
+
+    # Rank 1 hit: (1 - 0.8) * 0.8^0 = 0.2
+    assert pytest.approx(rank_biased_precision(["target.py"], ground_truth, p=0.8), rel=1e-4) == 0.2
+
+    # Rank 2 hit: (1 - 0.8) * 0.8^1 = 0.16
+    assert pytest.approx(rank_biased_precision(["other.py", "target.py"], ground_truth, p=0.8), rel=1e-4) == 0.16
+
+    # Zero hits: 0.0
+    assert rank_biased_precision(["a.py", "b.py"], ground_truth, p=0.8) == 0.0
+
+    # Empty inputs or invalid persistence
+    assert rank_biased_precision([], ground_truth) == 0.0
+    assert rank_biased_precision(["target.py"], []) == 0.0
+    assert rank_biased_precision(["target.py"], ground_truth, p=0.0) == 0.0
+    assert rank_biased_precision(["target.py"], ground_truth, p=1.0) == 0.0
+    assert rank_biased_precision(["target.py"], ground_truth, k=0) == 0.0
+
