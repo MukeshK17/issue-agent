@@ -1,0 +1,158 @@
+"""Offline unit tests for agent/diff_applier.py."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from agent.diff_applier import (
+    apply_diff,
+    parse_unified_diff,
+)
+
+
+def test_parse_unified_diff_basic() -> None:
+    diff_text = """--- a/src/math.py
++++ b/src/math.py
+@@ -1,3 +1,3 @@
+ def add(a, b):
+-    return a - b
++    return a + b
+"""
+    patches = parse_unified_diff(diff_text)
+    assert len(patches) == 1
+    p = patches[0]
+    assert p.old_path == "src/math.py"
+    assert p.new_path == "src/math.py"
+    assert len(p.hunks) == 1
+    h = p.hunks[0]
+    assert h.old_start == 1
+    assert h.new_start == 1
+    assert len(h.lines) == 3
+
+
+def test_apply_diff_exact_single_file(tmp_path: Path) -> None:
+    file = tmp_path / "calc.py"
+    file.write_text("def mul(a, b):\n    return a * b\n", encoding="utf-8")
+
+    diff = """--- a/calc.py
++++ b/calc.py
+@@ -1,2 +1,3 @@
+ def mul(a, b):
++    # Multiply numbers
+     return a * b
+"""
+    success, err = apply_diff(tmp_path, diff)
+    assert success is True
+    assert err is None
+    assert file.read_text(encoding="utf-8") == "def mul(a, b):\n    # Multiply numbers\n    return a * b\n"
+
+
+def test_apply_diff_multiple_hunks_with_offset(tmp_path: Path) -> None:
+    file = tmp_path / "module.py"
+    original = "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\n"
+    file.write_text(original, encoding="utf-8")
+
+    diff = """--- a/module.py
++++ b/module.py
+@@ -2,2 +2,3 @@
+ line2
++inserted_after_2
+ line3
+@@ -6,2 +7,2 @@
+ line6
+-line7
++line7_modified
+"""
+    success, err = apply_diff(tmp_path, diff)
+    assert success is True
+    assert err is None
+    updated = file.read_text(encoding="utf-8")
+    assert "inserted_after_2" in updated
+    assert "line7_modified" in updated
+
+
+def test_apply_diff_fuzzy_fallback(tmp_path: Path) -> None:
+    file = tmp_path / "fuzzy.py"
+    # Target lines are shifted down by 3 lines compared to hunk nominal start 10
+    file.write_text("pre1\npre2\npre3\ntarget_a\ntarget_b\npost\n", encoding="utf-8")
+
+    # Diff claims targets start at line 1, but they are at line 4 (nominal mismatch of 3)
+    diff = """--- a/fuzzy.py
++++ b/fuzzy.py
+@@ -1,2 +1,2 @@
+ target_a
+-target_b
++target_b_fixed
+"""
+    # Exact matching without fuzzy should fail
+    success_exact, err_exact = apply_diff(tmp_path, diff, allow_fuzzy=False)
+    assert success_exact is False
+    assert err_exact is not None
+
+    # Fuzzy matching within window should find line 4 and succeed
+    success_fuzzy, err_fuzzy = apply_diff(tmp_path, diff, allow_fuzzy=True, fuzzy_window=5)
+    assert success_fuzzy is True
+    assert err_fuzzy is None
+    assert "target_b_fixed" in file.read_text(encoding="utf-8")
+
+
+def test_apply_diff_creates_new_file(tmp_path: Path) -> None:
+    diff = """--- /dev/null
++++ b/nested/new_file.py
+@@ -0,0 +1,2 @@
++def greet():
++    return "hello"
+"""
+    success, err = apply_diff(tmp_path, diff)
+    assert success is True
+    assert err is None
+    new_f = tmp_path / "nested" / "new_file.py"
+    assert new_f.exists()
+    assert "def greet():" in new_f.read_text(encoding="utf-8")
+
+
+def test_apply_diff_deletes_file(tmp_path: Path) -> None:
+    f = tmp_path / "to_delete.txt"
+    f.write_text("goodbye\n", encoding="utf-8")
+
+    diff = """--- a/to_delete.txt
++++ /dev/null
+@@ -1,1 +0,0 @@
+-goodbye
+"""
+    success, err = apply_diff(tmp_path, diff)
+    assert success is True
+    assert err is None
+    assert not f.exists()
+
+
+def test_apply_diff_atomic_rollback_on_failure(tmp_path: Path) -> None:
+    f1 = tmp_path / "file1.py"
+    f2 = tmp_path / "file2.py"
+    f1.write_text("original_1\n", encoding="utf-8")
+    f2.write_text("original_2\n", encoding="utf-8")
+
+    # Hunk for file1 matches, but hunk for file2 specifies nonexistent text
+    diff = """--- a/file1.py
++++ b/file1.py
+@@ -1,1 +1,1 @@
+-original_1
++modified_1
+--- a/file2.py
++++ b/file2.py
+@@ -1,1 +1,1 @@
+-nonexistent_text
++broken
+"""
+    success, err = apply_diff(tmp_path, diff)
+    assert success is False
+    assert err is not None
+    # Verify file1 was rolled back and NOT modified
+    assert f1.read_text(encoding="utf-8") == "original_1\n"
+    assert f2.read_text(encoding="utf-8") == "original_2\n"
+
+
+def test_apply_diff_empty_string(tmp_path: Path) -> None:
+    success, err = apply_diff(tmp_path, "")
+    assert success is True
+    assert err is None
