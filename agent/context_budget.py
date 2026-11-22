@@ -1,0 +1,193 @@
+"""Context window token budget manager and prompt truncation strategy.
+
+Allocates model context window budget across system instructions, execution feedback,
+issue descriptions, and retrieved code chunks, ensuring chunk boundary preservation.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+
+def estimate_tokens(text: str) -> int:
+    """Fast heuristic token count estimation (~3.8 characters per token).
+
+    Args:
+        text: Source text string.
+
+    Returns:
+        Estimated token count (integer >= 0).
+    """
+    if not text:
+        return 0
+    # Average across code and natural language in LLM tokenizers
+    return max(1, math.ceil(len(text) / 3.8))
+
+
+def truncate_text(
+    text: str,
+    max_tokens: int,
+    suffix: str = "\n... [truncated] ...",
+) -> str:
+    """Truncate text to fit within max_tokens, appending an ellipsis indicator.
+
+    Args:
+        text: Input string.
+        max_tokens: Maximum allowed token budget.
+        suffix: Ellipsis marker appended when text is cut.
+
+    Returns:
+        Truncated string whose estimated tokens <= max_tokens.
+    """
+    if max_tokens <= 0:
+        return ""
+
+    if estimate_tokens(text) <= max_tokens:
+        return text
+
+    suffix_tokens = estimate_tokens(suffix)
+    effective_budget = max(1, max_tokens - suffix_tokens)
+    target_char_limit = int(effective_budget * 3.8)
+
+    truncated = text[:target_char_limit].rstrip()
+    return f"{truncated}{suffix}"
+
+
+@dataclass
+class CodeSnippet:
+    """A retrieved code chunk or file snippet for context packing."""
+
+    path: str
+    content: str
+    start_line: int = 1
+    end_line: int = 1
+
+    @property
+    def estimated_tokens(self) -> int:
+        header = f"--- File: {self.path}#L{self.start_line}-L{self.end_line} ---\n"
+        return estimate_tokens(header + self.content)
+
+    def format(self) -> str:
+        return (
+            f"--- File: {self.path}#L{self.start_line}-L{self.end_line} ---\n"
+            f"{self.content}"
+        )
+
+
+@dataclass
+class PackedContext:
+    """Structured context payload ready for prompt construction."""
+
+    system_prompt: str
+    issue_text: str
+    feedback_text: str
+    included_snippets: list[CodeSnippet] = field(default_factory=list)
+    total_tokens: int = 0
+
+    def render(self) -> str:
+        """Render complete structured prompt string."""
+        sections = []
+        if self.system_prompt:
+            sections.append(f"### SYSTEM INSTRUCTIONS\n{self.system_prompt}")
+        if self.issue_text:
+            sections.append(f"### PROBLEM DESCRIPTION\n{self.issue_text}")
+        if self.feedback_text:
+            sections.append(f"### EXECUTION FEEDBACK\n{self.feedback_text}")
+        if self.included_snippets:
+            snippet_str = "\n\n".join(s.format() for s in self.included_snippets)
+            sections.append(f"### RELEVANT CODE CONTEXT\n{snippet_str}")
+        return "\n\n".join(sections)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total_tokens": self.total_tokens,
+            "included_snippets_count": len(self.included_snippets),
+            "snippets": [
+                {
+                    "path": s.path,
+                    "lines": f"L{s.start_line}-L{s.end_line}",
+                    "tokens": s.estimated_tokens,
+                }
+                for s in self.included_snippets
+            ],
+        }
+
+
+def pack_context(
+    system_prompt: str,
+    issue_text: str,
+    feedback_text: str = "",
+    snippets: list[CodeSnippet] | None = None,
+    total_budget: int = 8000,
+    max_feedback_tokens: int = 2000,
+    max_issue_tokens: int = 2000,
+) -> PackedContext:
+    """Prioritize and pack prompt components into a fixed token budget.
+
+    Priority order:
+    1. System instructions (reserved, highest priority).
+    2. Execution feedback (high priority for iterative test loops).
+    3. Issue description (medium priority, gracefully truncated if needed).
+    4. Code snippets (greedily packed without slicing snippets midway).
+
+    Args:
+        system_prompt: Core model instructions.
+        issue_text: GitHub issue title and body.
+        feedback_text: Test runner output or error diagnostics from prior iteration.
+        snippets: Candidate code snippets ranked by retrieval engine.
+        total_budget: Upper token ceiling for total prompt payload.
+        max_feedback_tokens: Token cap allocated to test/execution feedback.
+        max_issue_tokens: Token cap allocated to issue text.
+
+    Returns:
+        PackedContext object containing bounded components and selected snippets.
+    """
+    snippets = snippets or []
+    remaining = total_budget
+
+    # 1. System prompt
+    sys_tokens = estimate_tokens(system_prompt)
+    if sys_tokens > remaining:
+        sys_final = truncate_text(system_prompt, remaining)
+        remaining = 0
+    else:
+        sys_final = system_prompt
+        remaining -= sys_tokens
+
+    # 2. Execution feedback
+    feed_budget = min(remaining, max_feedback_tokens)
+    if feedback_text and feed_budget > 0:
+        feed_final = truncate_text(feedback_text, feed_budget)
+        remaining -= estimate_tokens(feed_final)
+    else:
+        feed_final = ""
+
+    # 3. Issue description
+    issue_budget = min(remaining, max_issue_tokens)
+    if issue_text and issue_budget > 0:
+        issue_final = truncate_text(issue_text, issue_budget)
+        remaining -= estimate_tokens(issue_final)
+    else:
+        issue_final = ""
+
+    # 4. Greedily pack code snippets without cutting snippets midway
+    selected_snippets: list[CodeSnippet] = []
+    for snippet in snippets:
+        snip_tokens = snippet.estimated_tokens
+        if snip_tokens <= remaining:
+            selected_snippets.append(snippet)
+            remaining -= snip_tokens
+        else:
+            # Cannot fit whole snippet; stop greedy packing to preserve boundaries
+            continue
+
+    total_used = total_budget - remaining
+    return PackedContext(
+        system_prompt=sys_final,
+        issue_text=issue_final,
+        feedback_text=feed_final,
+        included_snippets=selected_snippets,
+        total_tokens=total_used,
+    )
