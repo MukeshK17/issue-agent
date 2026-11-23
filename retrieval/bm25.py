@@ -21,10 +21,12 @@ class BM25Index:
         chunks: list[CodeChunk],
         k1: float = 1.5,
         b: float = 0.75,
+        delta: float = 0.0,
     ) -> None:
         self.chunks = chunks
         self.k1 = k1
         self.b = b
+        self.delta = delta
         self.num_docs = len(chunks)
 
         # Inverted index: term -> list of (doc_index, term_frequency)
@@ -73,7 +75,7 @@ class BM25Index:
                 doc_len = self.doc_lens[doc_idx]
                 numerator = tf * (self.k1 + 1.0)
                 denominator = tf + self.k1 * (1.0 - self.b + self.b * (doc_len / self.avg_doc_len))
-                scores[doc_idx] += idf_val * (numerator / denominator)
+                scores[doc_idx] += idf_val * ((numerator / denominator) + self.delta)
 
         ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
         return [(self.chunks[idx], score) for idx, score in ranked[:top_k]]
