@@ -10,6 +10,41 @@ import ast
 from pathlib import Path
 
 
+def check_source_syntax(
+    source_code: str,
+    filename: str = "<patch>",
+) -> tuple[bool, str | None]:
+    """Check syntax of raw Python source code in-memory using ast.parse().
+
+    Args:
+        source_code: String of Python source code to validate.
+        filename: Optional identifier for error reporting.
+
+    Returns:
+        A tuple of (is_valid, diagnostic_message). If valid, diagnostic is None.
+    """
+    try:
+        ast.parse(source_code, filename=filename)
+    except (SyntaxError, IndentationError, TabError) as exc:
+        lineno = exc.lineno or 0
+        offset = exc.offset or 1
+        line_text = exc.text.rstrip() if exc.text else ""
+        error_name = type(exc).__name__
+
+        diagnostic_lines = [
+            f"Syntax validation failed in {filename}:{lineno}:{offset}",
+            f"{error_name}: {exc.msg}",
+        ]
+        if line_text:
+            diagnostic_lines.append(f"  {line_text}")
+            caret_pad = max(0, offset - 1)
+            diagnostic_lines.append(f"  {' ' * caret_pad}^")
+
+        return False, "\n".join(diagnostic_lines)
+
+    return True, None
+
+
 def check_file_syntax(file_path: Path) -> tuple[bool, str | None]:
     """Check syntax of a single Python file using ast.parse().
 
@@ -30,26 +65,7 @@ def check_file_syntax(file_path: Path) -> tuple[bool, str | None]:
     except UnicodeDecodeError as exc:
         return False, f"Encoding error in {file_path}: {exc}"
 
-    try:
-        ast.parse(content, filename=str(file_path))
-    except (SyntaxError, IndentationError, TabError) as exc:
-        lineno = exc.lineno or 0
-        offset = exc.offset or 1
-        line_text = exc.text.rstrip() if exc.text else ""
-        error_name = type(exc).__name__
-
-        diagnostic_lines = [
-            f"Syntax validation failed in {file_path.name}:{lineno}:{offset}",
-            f"{error_name}: {exc.msg}",
-        ]
-        if line_text:
-            diagnostic_lines.append(f"  {line_text}")
-            caret_pad = max(0, offset - 1)
-            diagnostic_lines.append(f"  {' ' * caret_pad}^")
-
-        return False, "\n".join(diagnostic_lines)
-
-    return True, None
+    return check_source_syntax(content, filename=file_path.name)
 
 
 def check_patch_syntax(

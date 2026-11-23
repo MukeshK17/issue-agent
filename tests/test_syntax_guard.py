@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agent.syntax_guard import check_file_syntax, check_patch_syntax
+from agent.syntax_guard import (
+    check_file_syntax,
+    check_patch_syntax,
+    check_source_syntax,
+)
 
 
 def test_check_file_syntax_valid_python(tmp_path: Path) -> None:
@@ -77,3 +81,20 @@ def test_check_patch_syntax_detects_error(tmp_path: Path) -> None:
     assert is_valid is False
     assert diag is not None
     assert "broken.py" in diag
+
+
+def test_check_source_syntax_valid() -> None:
+    code = "def compute(x: int) -> int:\n    return x * 2\n"
+    is_valid, diag = check_source_syntax(code, filename="<test_compute>")
+    assert is_valid is True
+    assert diag is None
+
+
+def test_check_source_syntax_invalid() -> None:
+    code = "def compute(x: int) -> int\n    return x * 2\n"
+    is_valid, diag = check_source_syntax(code, filename="<test_compute>")
+    assert is_valid is False
+    assert diag is not None
+    assert "Syntax validation failed in <test_compute>" in diag
+    assert "SyntaxError" in diag
+
