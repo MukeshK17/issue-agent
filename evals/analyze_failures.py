@@ -216,6 +216,32 @@ def format_markdown_report(analysis: dict[str, Any]) -> str:
     return "\n".join(md) + "\n"
 
 
+def filter_tasks_by_category(
+    analysis: dict[str, Any],
+    category: str = "all",
+) -> list[dict[str, Any]]:
+    """Filter evaluated tasks by outcome category.
+
+    Args:
+        analysis: Full analysis output dictionary from analyze_eval_results().
+        category: Filter key ('all', 'complete_hit', 'partial_hit', 'complete_miss').
+
+    Returns:
+        List of matching enriched task dictionaries.
+    """
+    if category == "complete_hit":
+        return list(analysis.get("complete_hits", []))
+    if category == "partial_hit":
+        return list(analysis.get("partial_hits", []))
+    if category == "complete_miss":
+        return list(analysis.get("complete_misses", []))
+    return (
+        list(analysis.get("complete_hits", []))
+        + list(analysis.get("partial_hits", []))
+        + list(analysis.get("complete_misses", []))
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Analyze retrieval benchmark failure diagnostics")
     parser.add_argument(
@@ -230,13 +256,25 @@ def main() -> None:
         "-o",
         type=Path,
         default=None,
-        help="Optional path to output formatted Markdown report",
+        help="Optional path to output formatted report",
     )
     parser.add_argument(
         "--top-n",
         type=int,
         default=None,
         help="Limit number of detailed miss diagnostics to display",
+    )
+    parser.add_argument(
+        "--category",
+        choices=["all", "complete_hit", "partial_hit", "complete_miss"],
+        default="all",
+        help="Filter tasks by outcome category",
+    )
+    parser.add_argument(
+        "--format",
+        choices=["markdown", "json"],
+        default="markdown",
+        help="Output serialization format",
     )
     args = parser.parse_args()
     if args.top_n is not None and args.top_n < 0:
@@ -252,11 +290,26 @@ def main() -> None:
     cli_text = format_cli_summary(analysis)
     print(cli_text)
 
+    is_json = args.format == "json" or (args.output is not None and args.output.suffix == ".json")
+
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        md_text = format_markdown_report(analysis)
-        args.output.write_text(md_text, encoding="utf-8")
-        print(f"\nSaved Markdown failure report to {args.output}")
+        if is_json:
+            if args.category != "all":
+                filtered = filter_tasks_by_category(analysis, category=args.category)
+                payload = {
+                    "category": args.category,
+                    "count": len(filtered),
+                    "tasks": filtered,
+                }
+            else:
+                payload = analysis
+            args.output.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            print(f"\nSaved JSON diagnostic report to {args.output}")
+        else:
+            md_text = format_markdown_report(analysis)
+            args.output.write_text(md_text, encoding="utf-8")
+            print(f"\nSaved Markdown failure report to {args.output}")
 
 
 if __name__ == "__main__":

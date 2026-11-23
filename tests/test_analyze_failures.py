@@ -10,6 +10,7 @@ from evals.analyze_failures import (
     categorize_task,
     compute_path_overlap,
     diagnose_failure,
+    filter_tasks_by_category,
     format_cli_summary,
     format_markdown_report,
     main,
@@ -214,3 +215,69 @@ def test_main_cli_rejects_negative_top_n(tmp_path: Path, monkeypatch: pytest.Mon
     with pytest.raises(SystemExit) as exc_info:
         main()
     assert exc_info.value.code == 2
+
+
+def test_filter_tasks_by_category() -> None:
+    analysis = {
+        "complete_hits": [{"pr": 1}],
+        "partial_hits": [{"pr": 2}],
+        "complete_misses": [{"pr": 3}],
+    }
+
+    hits = filter_tasks_by_category(analysis, "complete_hit")
+    assert len(hits) == 1 and hits[0]["pr"] == 1
+
+    partial = filter_tasks_by_category(analysis, "partial_hit")
+    assert len(partial) == 1 and partial[0]["pr"] == 2
+
+    misses = filter_tasks_by_category(analysis, "complete_miss")
+    assert len(misses) == 1 and misses[0]["pr"] == 3
+
+    all_tasks = filter_tasks_by_category(analysis, "all")
+    assert len(all_tasks) == 3
+
+
+def test_main_cli_json_export_filtered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    in_file = tmp_path / "eval_out.json"
+    eval_artifact = {
+        "summary": {"tasks_evaluated": 2, "Recall@1": 0.5, "Recall@10": 0.5, "MRR": 0.5},
+        "tasks": [
+            {
+                "pr": 100,
+                "first_hit_rank": 1,
+                "issue_title": "Fix crash",
+                "issue_body": "body",
+                "ground_truth_files": ["a.py"],
+                "top_k_retrieved_files": ["a.py"],
+            },
+            {
+                "pr": 101,
+                "first_hit_rank": None,
+                "issue_title": "Add feature",
+                "issue_body": "body",
+                "ground_truth_files": ["b.py"],
+                "top_k_retrieved_files": ["c.py"],
+            },
+        ],
+    }
+    in_file.write_text(json.dumps(eval_artifact), encoding="utf-8")
+    out_json = tmp_path / "filtered_misses.json"
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "analyze_failures.py",
+            "--input", str(in_file),
+            "--output", str(out_json),
+            "--category", "complete_miss",
+            "--format", "json",
+        ],
+    )
+    main()
+
+    assert out_json.exists()
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    assert data["category"] == "complete_miss"
+    assert data["count"] == 1
+    assert data["tasks"][0]["pr"] == 101
+
