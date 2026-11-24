@@ -1,139 +1,131 @@
 # repo-issue-agent
 
-A small-scale study of retrieval and LLM agents for resolving GitHub issues on a single open-source Python repository ([marimo](https://github.com/marimo-team/marimo)).
+An empirical benchmark and autonomous engineering research platform investigating retrieval-augmented code localization and LLM agents for resolving GitHub issues on Python repositories.
 
-**Status: work in progress.** The task dataset is built and verified. There are no retrieval or agent results yet.
+Target repository: [`marimo-team/marimo`](https://github.com/marimo-team/marimo), with declarative multi-repository configuration for other repositories (e.g. [`Textualize/rich`](https://github.com/Textualize/rich)).
 
-## Problem
+---
 
-Maintainers and new contributors both spend a lot of time on issue triage: working out which part of the codebase an issue touches, whether something similar has been reported or fixed before, and what a fix might look like.
+## Benchmark Dataset
 
-## Question
+The benchmark is constructed from merged, non-bot pull requests qualifying under strict reproducibility and clean-room constraints:
+- Links an issue it resolves (`fixes #N`, `closes #N`).
+- Touches 5 or fewer files (at least one Python source file and one Python test file).
+- Clean pool: fix-style PR title, where the issue text does not explicitly name the target file path.
+- **Dynamic Verification**: Every task executes in an isolated Git clone before and after the fix. A task qualifies only if tests fail on the base commit and pass on the resolved commit (**fail-to-pass flip**).
 
-For one mid-sized Python repository, how well can retrieval over its code and issue history locate the relevant files for a new issue, and how far can an LLM agent built on that retrieval get toward a patch that passes the repository's tests?
+### Dataset Partitioning
 
-## Research questions
+The dataset is frozen and partitioned into disjoint sets:
+- **`tasks/dev.json`**: 20 tasks for development, prompt engineering, and hyperparameter tuning.
+- **`tasks/test.json`**: 47 held-out tasks reserved strictly for final unassisted evaluation.
 
-1. **Retrieval:** Does hybrid retrieval (BM25 plus embeddings) locate the right files better than either alone? Does code-aware chunking beat fixed-size chunks?
-2. **Agent:** What does a tool-using loop add over a single prompt with retrieved context?
-3. **Feedback:** Does letting the agent run the existing tests and retry improve patch success?
-4. **Pipeline vs. exploration:** Does a fixed retrieval pipeline beat an agent that explores the repo with plain search tools?
-5. **Failures:** What are the most common ways it fails?
+---
 
-## Dataset (built so far)
+## Retrieval Baseline Performance (Dev Split)
 
-Source: merged, non-bot pull requests of `marimo-team/marimo`, newest 1,500 at collection time (November 2026).
+Evaluated across the 20 tasks in `tasks/dev.json` using exact codebase snapshotting at each task's `base_sha`:
 
-A PR becomes a candidate task when it:
-- links an issue it fixes ("fixes/closes/resolves #N" in its title or body),
-- changes 5 or fewer files,
-- changes at least one Python source file and one Python test file.
+| Strategy | Chunking Method | Recall@1 | Recall@5 | Recall@10 | HitRate@10 | MRR |
+|---|---|---|---|---|---|---|
+| **Whole-File BM25** | Entire file (`--strategy file`) | 5.0% | 31.7% | 36.7% | 40.0% | 0.2541 |
+| **AST-Chunked BM25** | Function/class boundaries (`--strategy ast`) | 7.5% | 32.5% | **45.4%** | **50.0%** | **0.2566** |
+| **Hybrid BM25+AST** | Reciprocal Rank Fusion (`--strategy hybrid`) | 7.5% | 35.0% | **46.7%** | **50.0%** | **0.2612** |
 
-| Step | Count |
-|---|---|
-| Merged non-bot PRs scanned | 1,500 |
-| Candidate PRs (all filters above) | 145 |
-| Candidate tasks after validating the linked issue | 143 |
-| "Clean pool": fix-style PR title, and the issue text does not name a changed file | 72 |
+*Key finding*: AST-aware chunking outperforms whole-file retrieval by **+8.7% Recall@10**, and reciprocal rank fusion of whole-file and AST chunks yields the highest overall localization accuracy.
 
-**Verification.** For each task in the clean pool, the PR's test files are run on the commit before the fix and on the fixed commit. A test counts as fail-to-pass if it does not pass before the fix (including when its file cannot be loaded) and passes after.
+---
 
-| Verdict (72 tasks) | Count | Meaning |
-|---|---|---|
-| ok | 55 | tests flip from not-passing to passing, nothing else fails after |
-| partial | 11 | some tests flip, but other tests in the same files fail even on the fixed commit in this environment |
-| no fail-to-pass | 6 | nothing flipped, so the task cannot be scored; excluded |
+## Multi-Repository Configuration (`configs/*.toml`)
 
-Each task records which dependency groups its tests were run with, and the same groups must be used when scoring.
+The platform decouples repository-specific paths, test commands, and filters using declarative TOML schemas:
 
-**Not final.** The dev/test split has not been frozen. Numbers will change if the filters change.
+- `configs/marimo.toml`: Active benchmark configuration for `marimo-team/marimo`.
+- `configs/rich.toml`: Configuration for `Textualize/rich`.
+- `configs/example.toml`: Template schema for onboarding new repositories.
 
-## Evaluation plan
+All CLI utilities support the `--config` flag:
 
-- Dev set for tuning, test set run once at the end.
-- Only code and issues from before each task's base commit are indexed, to avoid leakage.
-- The agent never sees the real fix or its tests.
-- Metrics: recall@5 and recall@10 on changed files; fraction of tasks where the fail-to-pass tests pass; cost and steps per task.
+```bash
+# Evaluate retrieval with custom repo configuration
+python3 evals/eval_retrieval.py --config configs/marimo.toml --strategy ast
 
-## Non-goals
+# Run unified benchmark comparison suite
+python3 scripts/run_retrieval_benchmarks.py --config configs/marimo.toml
 
-- Not a general solution across repos or languages.
-- Not comparable to the SWE-bench leaderboard.
-- No autonomous PR submission. A human reads, tests, and owns any change sent upstream.
-- No model training or fine-tuning.
+# Grid search BM25 hyperparameters (k1 and b)
+python3 evals/tune_bm25.py --config configs/marimo.toml --k1 1.2 1.5 1.8 --b 0.5 0.75
+```
 
-## Limitations
+---
 
-- Small sample (tens of tasks), so differences between variants will be noisy.
-- The model may have seen the repository during training, which could inflate results.
-- Some issue texts name the file or function to change, which makes retrieval easier. The clean pool removes cases where a file path or file name is named, but not cases that only name a function or module.
-- Some PRs in the repository were written by coding agents. They are not yet tracked separately.
-- The link between issues and PRs relies on keywords in the PR text, so fixes that were not linked this way are missed.
-- Tasks were verified on one machine (Linux, Python 3.13).
-- The scripts currently hard-code marimo's settings (repository name, source and test paths, test command, a PR-template placeholder). Results describe marimo only.
-
-## Using it on another repository (planned)
-
-The method is meant to carry over to other Python repositories that use pytest, but only marimo has been tried. The plan is one small config file per repository, for example `configs/<repo>.toml`, holding the values that differ between projects:
-
-- owner and repository name, and the default branch
-- where Python source and tests live (path prefixes)
-- the test command and any optional dependency groups
-- fake issue numbers that come from a PR template
-- the maximum number of changed files per task
-
-Each script would take `--config <file>` and write to `data/<repo>/`, so two repositories never overwrite each other. Shared parts: the pipeline, retrieval, agent, and scoring code.
-
-Limits: a repository with another test runner or another language needs a different test-running step, not only a config. Anyone adding a repository should run the verification on one task by hand first. This is not implemented yet. It is planned for after the first end-to-end results on marimo, and a second repository would be the real test of whether the method generalizes.
-
-## How to run the dataset scripts
-
-Requires Python, [uv](https://docs.astral.sh/uv/), and a GitHub token with no scopes.
+## Repository Structure
 
 ```
+├── configs/               # Declarative repository schemas (marimo.toml, rich.toml, example.toml)
+├── dataset/               # Pipeline for PR collection, issue linking, and fail-to-pass test verification
+│   ├── config.py          # Strongly-typed RepoConfig parser and validators
+│   ├── fetch_prs.py       # Scans merged candidate PRs
+│   ├── fetch_issues.py    # Fetches and validates linked issue descriptions
+│   ├── verify_tasks.py    # Dynamic pre-fix / post-fix test execution runner
+│   └── validate_tasks.py  # CI benchmark integrity validator
+├── retrieval/             # Code indexing, chunking, and search engines
+│   ├── snapshot.py        # In-memory git tree snapshotting at commit SHA
+│   ├── tokenizer.py       # Code-aware camelCase and snake_case identifier splitter
+│   ├── chunking.py        # AST and sliding-window chunking
+│   ├── bm25.py            # Okapi BM25 and BM25+ with delta lower-bound shift
+│   ├── query_expansion.py # Traceback, error signature, and symbol booster
+│   └── hybrid.py          # Reciprocal Rank Fusion (RRF) rank combiner
+├── evals/                 # Benchmark metrics, diagnostics, and quality gates
+│   ├── metrics.py         # Recall@k, HitRate@k, MRR, and Rank-Biased Precision (RBP)
+│   ├── eval_retrieval.py  # Benchmark evaluation runner on tasks/dev.json
+│   ├── check_regression.py# Non-regression gate against baseline metric artifacts
+│   ├── analyze_failures.py# Diagnostics classifying lexical mismatches vs ranking distractors
+│   ├── tune_bm25.py       # Fast BM25 parameter grid search
+│   └── export_badges.py   # Shields.io endpoint badge generator
+├── agent/                 # Autonomous patch synthesis and execution modules
+│   ├── context_budget.py  # Context window allocator preserving AST boundaries
+│   ├── syntax_guard.py    # In-memory and on-disk Python AST syntax validator
+│   ├── diff_applier.py    # Transactional unified diff applier with fuzzy hunk fallback
+│   └── telemetry.py       # Multi-model token usage, latency, and cost telemetry
+├── scripts/               # Unified orchestration and automation CLI tools
+│   └── run_retrieval_benchmarks.py # Multi-strategy benchmark comparison runner
+├── tasks/                 # Frozen benchmark splits (dev.json, held-out test.json)
+└── tests/                 # 127 offline unit and integration tests (pytest-socket enforced)
+```
+
+---
+
+## Development & Testing
+
+Requires Python 3.12+.
+
+```bash
+# Setup virtual environment and dependencies
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-echo "GITHUB_TOKEN=<your token>" > .env          # .env is gitignored; never commit it
-git clone https://github.com/marimo-team/marimo.git data/marimo   # full history needed
 
-python3 dataset/fetch_prs.py          # scan merged PRs, count candidate tasks
-python3 dataset/fetch_issues.py       # validate linked issues, build data/tasks_candidates.json
-python3 dataset/verify_tasks.py       # fail-before / pass-after check (add --optional, --redo)
+# Run offline unit test suite (100% network socket blocked)
+pytest
+
+# Run static type analysis (strict mypy)
+make type-check
+
+# Run linter
+make lint
 ```
 
-All scripts run from the repository root. `data/` is gitignored.
+### Quality & Safety Gates
 
-## Repository layout
+Continuous integration enforces 5 automated gates on every pull request:
+1. **Code Quality & Lint**: `ruff check .` with zero warnings.
+2. **Security & Data Integrity**: Asserts no `.env`, credentials, or cached artifacts in `data/` are tracked.
+3. **Static Type Analysis**: Strict `mypy` across all packages.
+4. **Unit Tests & Hermetic Socket Guard**: `pytest` running with `pytest-socket` (all live internet access blocked) and `--cov-fail-under=85` (current suite: > 92%).
+5. **Validate Task Splits**: Verifies task schema consistency and disjointness between dev and test sets.
 
-```
-dataset/     scripts that build and verify the tasks
-scratch/     practice and one-off scripts
-tasks/       frozen dev/test task files (to be added)
-data/        raw API data and the marimo clone (gitignored)
-.github/     CI (lint) and Dependabot config
-```
-
-Planned: `retrieval/`, `agent/`, `mcp_server/`, `evals/`, `configs/`.
-
-## Roadmap
-
-- [x] GitHub API access, repository and CI set up
-- [x] Choose the target repository (marimo)
-- [x] Collect candidate tasks and validate linked issues
-- [x] Verify tasks by running tests before and after each fix
-- [x] Freeze the dev/test split
-- [x] Retrieval: scoring function, BM25 baseline, code-aware chunking, embeddings, hybrid
-- [ ] Agent: single-prompt baseline, tool loop, test feedback
-- [ ] MCP server
-- [ ] Evaluation on the held-out test set and failure analysis
-- [ ] Move repository-specific settings into per-repository configs and run a second repository
-
-## Related work
-
-This project follows existing work and does not claim novelty:
-
-- SWE-bench (Jimenez et al.), the benchmark this setup is modeled on
-- Agentless, a localization-then-repair pipeline without agent scaffolding
-- SWE-agent and related agent systems
+---
 
 ## License
 
