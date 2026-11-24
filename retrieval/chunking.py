@@ -58,7 +58,7 @@ def chunk_ast_python(path: str, content: str) -> list[CodeChunk]:
     """Partition Python code along syntactic boundaries (functions and classes)."""
     try:
         tree = ast.parse(content)
-    except SyntaxError:
+    except (SyntaxError, ValueError, RecursionError):
         # Fallback to fixed-window if Python AST parsing fails
         return chunk_fixed_window(path, content)
 
