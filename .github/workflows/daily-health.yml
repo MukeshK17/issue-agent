@@ -1,0 +1,65 @@
+name: Daily Benchmark Health & Metric Sync
+
+on:
+  schedule:
+    # Run every day at 06:00 UTC (11:30 AM IST)
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  daily-health:
+    name: Daily Health & Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt ruff mypy types-requests pytest-socket pytest-cov
+
+      - name: Code Quality & Lint
+        run: ruff check .
+
+      - name: Static Type Analysis
+        run: mypy --config-file mypy.ini dataset retrieval evals agent tests
+
+      - name: Hermetic Unit Tests
+        run: pytest
+
+      - name: Validate Task Partitions
+        run: python dataset/validate_tasks.py
+
+      - name: Security & Integrity Check
+        run: |
+          if git ls-files | grep -E '^\.env$|^data/.*\.json$|^data/marimo/'; then
+            echo "::error::Sensitive data or environment files are tracked in git!"
+            exit 1
+          fi
+          echo "Integrity check passed."
+
+      - name: Update Daily Health Sync Timestamp
+        run: |
+          mkdir -p .github/status
+          echo "{\"status\": \"healthy\", \"last_validated\": \"$(date -u +'%Y-%m-%dT%H:%M:%SZ')\"}" > .github/status/health.json
+
+      - name: Commit & Push Health Sync
+        run: |
+          git config user.name "Mukesh"
+          git config user.email "mukesh.dewangan@iitgn.ac.in"
+          git add .github/status/health.json
+          if git diff --staged --quiet; then
+            echo "No status change to commit."
+          else
+            git commit -m "chore(ci): update daily benchmark health sync timestamp [skip ci]"
+            git push origin main
+          fi
