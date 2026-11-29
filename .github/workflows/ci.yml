@@ -55,7 +55,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt pytest-socket
+      - run: pip install -r requirements.txt pytest-socket pytest-cov
       - name: Verify non-regression test suite
         run: pytest tests/test_check_regression.py tests/test_generate_report.py
 
