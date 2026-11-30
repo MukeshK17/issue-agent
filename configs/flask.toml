@@ -1,0 +1,21 @@
+# configs/flask.toml
+[repository]
+owner = "pallets"
+repo = "flask"
+default_branch = "main"
+
+[paths]
+source_prefix = "src/flask/"
+test_prefix = "tests/"
+data_dir = "data/flask"
+
+[test_runner]
+command = "pytest"
+python_version = "3.12"
+default_groups = []
+optional_groups = []
+timeout = 300
+
+[filters]
+max_files = 5
+placeholders = []

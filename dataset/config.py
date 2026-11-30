@@ -106,14 +106,37 @@ class RepoConfig:
         return path.startswith(self.paths.source_prefix) and path.endswith(".py")
 
 
+def resolve_config_path(repo_or_path: Path | str | None = None) -> Path:
+    """Resolve repository name or config file path to a valid Path.
+
+    If given a simple name (e.g. 'flask' or 'marimo'), checks configs/<name>.toml.
+    If given a direct path, checks that path directly.
+    Defaults to configs/marimo.toml.
+    """
+    if repo_or_path is None:
+        return Path("configs/marimo.toml")
+
+    candidate = Path(repo_or_path)
+    if candidate.is_file():
+        return candidate
+
+    # Try matching configs/<name>.toml
+    named_candidate = Path("configs") / f"{repo_or_path}.toml"
+    if named_candidate.is_file():
+        return named_candidate
+
+    if isinstance(repo_or_path, str) and not repo_or_path.strip():
+        raise ConfigurationError("Configuration path cannot be empty")
+
+    return candidate
+
+
 def load_config(config_path: Path | str | None = None) -> RepoConfig:
     """Load and parse repository TOML configuration file."""
-    if config_path is None:
-        path = Path("configs/marimo.toml")
-    elif isinstance(config_path, str) and not config_path.strip():
+    if isinstance(config_path, str) and not config_path.strip():
         raise ConfigurationError("Configuration path cannot be empty")
-    else:
-        path = Path(config_path)
+
+    path = resolve_config_path(config_path)
 
     if not path.is_file():
         raise FileNotFoundError(f"Configuration file not found: {path}")
