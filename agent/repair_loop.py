@@ -1,0 +1,169 @@
+"""Test-feedback iterative repair loop for autonomous code generation agents.
+
+Observes test failures and tracebacks on candidate patches and iteratively
+prompts the LLM to refine the patch until all fail-to-pass tests pass or the
+retry budget is exhausted.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from agent.eval_patch import EvalPatchResult, evaluate_patch
+from agent.llm import ChatMessage, LLMProvider
+from agent.react_loop import extract_diff_patch
+
+logger = logging.getLogger(__name__)
+
+REPAIR_SYSTEM_PROMPT = """You are an expert autonomous software engineer fixing issues in a Python repository.
+You previously generated a patch that did not pass the test suite or caused regressions.
+Your goal is to inspect the test execution error/traceback and produce an updated, complete unified git diff (patch)
+that resolves all failing tests without introducing regressions.
+
+Provide ONLY the unified git diff within a ```diff ... ``` code block."""
+
+
+@dataclass
+class RepairIteration:
+    """Record of a single repair cycle."""
+
+    iteration: int
+    patch: str
+    result: EvalPatchResult
+    feedback_prompt: str
+
+
+@dataclass
+class RepairResult:
+    """Complete outcome of the iterative repair loop."""
+
+    resolved: bool
+    final_patch: str
+    total_iterations: int
+    history: list[RepairIteration] = field(default_factory=list)
+
+
+def format_test_feedback(result: EvalPatchResult) -> str:
+    """Format evaluation errors and test failures into an actionable feedback prompt."""
+    parts = ["### Test Execution Feedback"]
+    if result.apply_error:
+        parts.append(f"Patch Application Error:\n{result.apply_error}\n")
+    if result.test_error:
+        parts.append(f"Test Execution Error:\n{result.test_error}\n")
+
+    if result.test_results:
+        unresolved = [
+            f"- {k}: {v}"
+            for k, v in result.test_results.items()
+            if v != "pass"
+        ]
+        if unresolved:
+            parts.append("Failing / Unresolved Tests:")
+            parts.extend(unresolved)
+
+    if result.pass_to_pass_regressions:
+        parts.append("Regressions on Existing Tests (Must Not Break):")
+        for reg in result.pass_to_pass_regressions:
+            parts.append(f"- {reg}")
+
+    parts.append(
+        "\nPlease diagnose the root cause and provide a corrected, complete unified diff."
+    )
+    return "\n".join(parts)
+
+
+def run_repair_loop(
+    task: dict[str, Any],
+    initial_patch: str,
+    llm: LLMProvider,
+    max_retries: int = 3,
+    repo_dir: Path | str = "data/marimo",
+    eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
+) -> RepairResult:
+    """Execute test-feedback repair loop up to max_retries.
+
+    Args:
+        task: Benchmark task dictionary.
+        initial_patch: Initial candidate unified diff from agent.
+        llm: Configured LLMProvider instance.
+        max_retries: Maximum number of repair attempts (default 3).
+        repo_dir: Sandboxed repository checkout directory.
+        eval_fn: Evaluation function to test candidate patches (defaults to evaluate_patch).
+
+    Returns:
+        RepairResult detailing resolution status, final patch, and iteration history.
+    """
+    history: list[RepairIteration] = []
+    current_patch = initial_patch
+
+    # Initial evaluation
+    initial_res = eval_fn(task, current_patch, repo_dir=repo_dir)
+    history.append(
+        RepairIteration(
+            iteration=0,
+            patch=current_patch,
+            result=initial_res,
+            feedback_prompt="",
+        )
+    )
+
+    if initial_res.resolved:
+        return RepairResult(
+            resolved=True,
+            final_patch=current_patch,
+            total_iterations=0,
+            history=history,
+        )
+
+    # Conversation history for multi-turn repair
+    issue_desc = task.get("problem_statement", task.get("issue_body", "Fix the reported issue."))
+    messages: list[ChatMessage] = [
+        ChatMessage(role="system", content=REPAIR_SYSTEM_PROMPT),
+        ChatMessage(
+            role="user",
+            content=f"Task Description:\n{issue_desc}\n\nCandidate Patch:\n```diff\n{current_patch}\n```",
+        ),
+    ]
+
+    for iteration in range(1, max_retries + 1):
+        feedback = format_test_feedback(history[-1].result)
+        messages.append(ChatMessage(role="user", content=feedback))
+
+        logger.info(f"Repair loop iteration {iteration}/{max_retries}")
+        response = llm.complete(messages=messages, temperature=0.1)
+        messages.append(ChatMessage(role="assistant", content=response.content))
+
+        refined_diff = extract_diff_patch(response.content)
+        if refined_diff is None or not refined_diff.strip():
+            refined_diff = current_patch  # Fallback if no valid diff was produced
+
+        current_patch = refined_diff
+        eval_res = eval_fn(task, current_patch, repo_dir=repo_dir)
+
+        history.append(
+            RepairIteration(
+                iteration=iteration,
+                patch=current_patch,
+                result=eval_res,
+                feedback_prompt=feedback,
+            )
+        )
+
+        if eval_res.resolved:
+            return RepairResult(
+                resolved=True,
+                final_patch=current_patch,
+                total_iterations=iteration,
+                history=history,
+            )
+
+    return RepairResult(
+        resolved=False,
+        final_patch=current_patch,
+        total_iterations=max_retries,
+        history=history,
+    )
