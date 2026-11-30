@@ -1,0 +1,126 @@
+"""Unit tests for evals.eval_agent benchmark runner."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from agent.eval_patch import EvalPatchResult
+from agent.llm import LLMResponse, MockLLMProvider
+from evals.eval_agent import evaluate_task_strategy, run_benchmark
+
+
+def test_held_out_test_set_isolation_guard(tmp_path: Path) -> None:
+    test_json = tmp_path / "test.json"
+    test_json.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="held-out test split is strictly forbidden"):
+        run_benchmark(tasks_path=test_json)
+
+
+def test_evaluate_task_strategy_zero_shot() -> None:
+    task = {"pr_id": 123, "issue_title": "Fix bug", "issue_body": "Details"}
+    mock_llm = MockLLMProvider(
+        default_response="Here is the fix:\n```diff\n--- a/foo.py\n+++ b/foo.py\n@@ -1 +1 @@\n-old\n+new\n```"
+    )
+    mock_eval = MagicMock(return_value=EvalPatchResult(applied=True, resolved=True))
+
+    summary = evaluate_task_strategy(
+        task=task,
+        strategy="zero_shot",
+        llm=mock_llm,
+        eval_fn=mock_eval,
+    )
+    assert summary.task_id == "123"
+    assert summary.resolved
+    assert summary.applied
+    assert summary.error is None
+
+
+def test_evaluate_task_strategy_repair_loop() -> None:
+    task = {"pr_id": 456, "issue_title": "Bug", "issue_body": "Details"}
+    mock_llm = MockLLMProvider(
+        default_response="```diff\n--- a/foo.py\n+++ b/foo.py\n@@ -1 +1 @@\n-old\n+new\n```"
+    )
+    mock_eval = MagicMock(return_value=EvalPatchResult(applied=True, resolved=True))
+
+    summary = evaluate_task_strategy(
+        task=task,
+        strategy="repair_loop",
+        llm=mock_llm,
+        eval_fn=mock_eval,
+    )
+    assert summary.task_id == "456"
+    assert summary.resolved
+
+
+def test_evaluate_task_strategy_react(tmp_path: Path) -> None:
+    task = {"pr_id": 789, "issue_title": "Bug", "issue_body": "Details"}
+    repo_dir = tmp_path / "sandbox"
+    repo_dir.mkdir()
+
+    mock_llm = MagicMock()
+    mock_llm.complete.return_value = LLMResponse(
+        content="I have solved it.\n```diff\n--- a/foo.py\n+++ b/foo.py\n@@ -1 +1 @@\n-old\n+new\n```",
+        prompt_tokens=100,
+        completion_tokens=40,
+        cost_usd=0.001,
+        model="mock",
+    )
+    mock_eval = MagicMock(return_value=EvalPatchResult(applied=True, resolved=True))
+
+    summary = evaluate_task_strategy(
+        task=task,
+        strategy="react",
+        llm=mock_llm,
+        repo_dir=repo_dir,
+        eval_fn=mock_eval,
+    )
+    assert summary.task_id == "789"
+    assert summary.resolved
+
+
+def test_run_benchmark_aggregation(tmp_path: Path) -> None:
+    dev_json = tmp_path / "dev.json"
+    tasks = [
+        {"pr_id": 1, "issue_title": "Task 1", "issue_body": "desc 1"},
+        {"pr_id": 2, "issue_title": "Task 2", "issue_body": "desc 2"},
+    ]
+    dev_json.write_text(json.dumps(tasks), encoding="utf-8")
+    out_json = tmp_path / "out.json"
+
+    mock_llm = MockLLMProvider(
+        default_response="```diff\n--- a/foo.py\n+++ b/foo.py\n@@ -1 +1 @@\n-old\n+new\n```"
+    )
+    mock_eval = MagicMock(return_value=EvalPatchResult(applied=True, resolved=True))
+
+    report = run_benchmark(
+        tasks_path=dev_json,
+        strategy="zero_shot",
+        limit=2,
+        llm=mock_llm,
+        output_path=out_json,
+        eval_fn=mock_eval,
+    )
+
+    assert report.total_tasks == 2
+    assert report.resolved_tasks == 2
+    assert report.resolve_rate == 1.0
+    assert out_json.exists()
+
+
+def test_main_cli_entrypoint(tmp_path: Path) -> None:
+    dev_json = tmp_path / "dev.json"
+    dev_json.write_text(json.dumps([{"pr_id": 1, "issue_title": "T"}]), encoding="utf-8")
+    out_json = tmp_path / "out.json"
+
+    with (
+        patch("sys.argv", ["eval_agent.py", "--tasks", str(dev_json), "--out", str(out_json)]),
+        patch("evals.eval_agent.evaluate_patch", return_value=EvalPatchResult(applied=True, resolved=True)),
+    ):
+        from evals.eval_agent import main
+        main()
+
+    assert out_json.exists()
