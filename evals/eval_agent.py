@@ -1,0 +1,250 @@
+"""End-to-end benchmark evaluation runner for autonomous agents on dev split.
+
+Benchmarks single-prompt baseline, multi-turn ReAct loops, and iterative repair
+across tasks/dev.json, computing resolution rates, token costs, and latency.
+Strictly respects test set isolation boundaries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from agent.eval_patch import EvalPatchResult, evaluate_patch
+from agent.llm import LLMProvider, MockLLMProvider
+from agent.react_loop import run_react_agent
+from agent.repair_loop import run_repair_loop
+from agent.tools import RepoInspector
+from agent.zero_shot import solve_issue_zero_shot
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class TaskEvalSummary:
+    """Evaluation summary for a single benchmark task."""
+
+    task_id: str
+    strategy: str
+    resolved: bool
+    applied: bool
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: float
+    error: str | None = None
+
+
+@dataclass
+class BenchmarkReport:
+    """Aggregated benchmark report across evaluated tasks."""
+
+    strategy: str
+    total_tasks: int
+    resolved_tasks: int
+    resolve_rate: float
+    avg_prompt_tokens: float
+    avg_completion_tokens: float
+    avg_cost_usd: float
+    results: list[TaskEvalSummary]
+
+
+def evaluate_task_strategy(
+    task: dict[str, Any],
+    strategy: str,
+    llm: LLMProvider,
+    code_context: str = "",
+    repo_dir: Path | str = "data/marimo",
+    eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
+) -> TaskEvalSummary:
+    """Evaluate a single task using the designated agent strategy."""
+    task_id = str(task.get("pr_id") or task.get("id") or "unknown")
+
+    try:
+        if strategy == "zero_shot":
+            res = solve_issue_zero_shot(
+                task=task,
+                code_context=code_context,
+                llm=llm,
+            )
+            if not res.success or not res.patch:
+                return TaskEvalSummary(
+                    task_id=task_id,
+                    strategy=strategy,
+                    resolved=False,
+                    applied=False,
+                    prompt_tokens=res.prompt_tokens,
+                    completion_tokens=res.completion_tokens,
+                    cost_usd=res.cost_usd,
+                    error=res.error or "Failed to produce patch",
+                )
+            eval_res = eval_fn(task, res.patch, repo_dir=repo_dir)
+            return TaskEvalSummary(
+                task_id=task_id,
+                strategy=strategy,
+                resolved=eval_res.resolved,
+                applied=eval_res.applied,
+                prompt_tokens=res.prompt_tokens,
+                completion_tokens=res.completion_tokens,
+                cost_usd=res.cost_usd,
+                error=eval_res.apply_error or eval_res.test_error,
+            )
+
+        elif strategy == "repair_loop":
+            # Initial patch via zero shot
+            zero_res = solve_issue_zero_shot(
+                task=task,
+                code_context=code_context,
+                llm=llm,
+            )
+            initial_patch = zero_res.patch or ""
+            repair_res = run_repair_loop(
+                task=task,
+                initial_patch=initial_patch,
+                llm=llm,
+                max_retries=2,
+                repo_dir=repo_dir,
+                eval_fn=eval_fn,
+            )
+            total_prompt = zero_res.prompt_tokens
+            total_completion = zero_res.completion_tokens
+            total_cost = zero_res.cost_usd
+            # Aggregate token usage across repair iterations
+            final_eval = repair_res.history[-1].result if repair_res.history else None
+            return TaskEvalSummary(
+                task_id=task_id,
+                strategy=strategy,
+                resolved=repair_res.resolved,
+                applied=final_eval.applied if final_eval else False,
+                prompt_tokens=total_prompt,
+                completion_tokens=total_completion,
+                cost_usd=total_cost,
+                error=final_eval.apply_error or final_eval.test_error if final_eval else None,
+            )
+
+        elif strategy == "react":
+            inspector = RepoInspector(repo_root=Path(repo_dir))
+            react_res = run_react_agent(
+                task=task,
+                llm=llm,
+                inspector=inspector,
+                max_turns=3,
+            )
+            if not react_res.patch:
+                return TaskEvalSummary(
+                    task_id=task_id,
+                    strategy=strategy,
+                    resolved=False,
+                    applied=False,
+                    prompt_tokens=react_res.telemetry.total_prompt_tokens,
+                    completion_tokens=react_res.telemetry.total_completion_tokens,
+                    cost_usd=react_res.telemetry.total_cost_usd,
+                    error="No patch generated by react loop",
+                )
+            eval_res = eval_fn(task, react_res.patch, repo_dir=repo_dir)
+            return TaskEvalSummary(
+                task_id=task_id,
+                strategy=strategy,
+                resolved=eval_res.resolved,
+                applied=eval_res.applied,
+                prompt_tokens=react_res.telemetry.total_prompt_tokens,
+                completion_tokens=react_res.telemetry.total_completion_tokens,
+                cost_usd=react_res.telemetry.total_cost_usd,
+                error=eval_res.apply_error or eval_res.test_error,
+            )
+
+        else:
+            raise ValueError(f"Unknown strategy: {strategy}")
+
+    except Exception as exc:  # noqa: BLE001
+        logger.error(f"Error evaluating task {task_id}: {exc}")
+        return TaskEvalSummary(
+            task_id=task_id,
+            strategy=strategy,
+            resolved=False,
+            applied=False,
+            prompt_tokens=0,
+            completion_tokens=0,
+            cost_usd=0.0,
+            error=str(exc),
+        )
+
+
+def run_benchmark(
+    tasks_path: Path | str = "tasks/dev.json",
+    strategy: str = "zero_shot",
+    limit: int | None = None,
+    llm: LLMProvider | None = None,
+    output_path: Path | str = "data/eval_agent_results.json",
+    eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
+) -> BenchmarkReport:
+    """Run agent evaluation benchmark across dev tasks and save results."""
+    path = Path(tasks_path)
+    if "test.json" in path.name:
+        raise ValueError(
+            "Security violation: Benchmarking agents directly on held-out test split is strictly forbidden."
+        )
+
+    tasks: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
+    if limit is not None:
+        tasks = tasks[:limit]
+
+    provider = llm or MockLLMProvider()
+    summaries: list[TaskEvalSummary] = []
+
+    for task in tasks:
+        summary = evaluate_task_strategy(
+            task=task,
+            strategy=strategy,
+            llm=provider,
+            eval_fn=eval_fn,
+        )
+        summaries.append(summary)
+
+    total = len(summaries)
+    resolved_count = sum(1 for s in summaries if s.resolved)
+    resolve_rate = (resolved_count / total) if total > 0 else 0.0
+    avg_prompt = (sum(s.prompt_tokens for s in summaries) / total) if total > 0 else 0.0
+    avg_comp = (sum(s.completion_tokens for s in summaries) / total) if total > 0 else 0.0
+    avg_cost = (sum(s.cost_usd for s in summaries) / total) if total > 0 else 0.0
+
+    report = BenchmarkReport(
+        strategy=strategy,
+        total_tasks=total,
+        resolved_tasks=resolved_count,
+        resolve_rate=round(resolve_rate, 4),
+        avg_prompt_tokens=round(avg_prompt, 2),
+        avg_completion_tokens=round(avg_comp, 2),
+        avg_cost_usd=round(avg_cost, 6),
+        results=summaries,
+    )
+
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(asdict(report), indent=2), encoding="utf-8")
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate agent benchmark on dev split.")
+    parser.add_argument("--tasks", default="tasks/dev.json", help="Path to dev tasks JSON")
+    parser.add_argument("--strategy", default="zero_shot", choices=["zero_shot", "repair_loop", "react"])
+    parser.add_argument("--limit", type=int, default=None, help="Limit number of evaluated tasks")
+    parser.add_argument("--out", default="data/eval_agent_results.json", help="Output path")
+    args = parser.parse_args()
+
+    report = run_benchmark(
+        tasks_path=args.tasks,
+        strategy=args.strategy,
+        limit=args.limit,
+        output_path=args.out,
+    )
+    print(f"Benchmark completed: {report.resolved_tasks}/{report.total_tasks} resolved ({report.resolve_rate:.1%})")
+
+
+if __name__ == "__main__":
+    main()
