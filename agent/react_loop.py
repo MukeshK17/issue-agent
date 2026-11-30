@@ -1,0 +1,188 @@
+"""Autonomous multi-turn ReAct (Reasoning + Acting) execution loop for repository problem-solving.
+
+Coordinates LLM reasoning turns, tool call parsing, sandboxed execution, context budgeting,
+and candidate patch extraction.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from agent.context_budget import estimate_tokens, truncate_text
+from agent.llm import ChatMessage, LLMProvider
+from agent.parser import execute_tool_call, parse_tool_calls
+from agent.telemetry import SessionTelemetry
+from agent.tools import RepoInspector
+
+DEFAULT_SYSTEM_PROMPT = """You are an autonomous software engineering agent tasked with resolving GitHub issues.
+You have access to read-only repository inspection tools:
+- `read_file(path, start_line=None, end_line=None, with_line_numbers=True)`: Read file lines.
+- `search_code(query, path_prefix="", is_regex=False, case_sensitive=False, max_results=50)`: Search repository for keywords or regex.
+- `list_dir(path="", max_depth=2)`: Explore directory structure.
+
+To execute a tool, output a JSON block like:
+```json
+{
+  "tool": "read_file",
+  "args": {
+    "path": "path/to/file.py",
+    "start_line": 1,
+    "end_line": 50
+  }
+}
+```
+
+When you have diagnosed the issue and are confident in your solution, output the complete unified git diff patch inside a ```diff code block, formatted with `--- a/...` and `+++ b/...`.
+"""
+
+DIFF_BLOCK_REGEX = re.compile(r"```(?:diff|patch)?\s*\n(--- [^\n]+\n\+\+\+ [^\n]+[\s\S]*?)\n```", re.IGNORECASE)
+RAW_DIFF_REGEX = re.compile(r"(--- a/[^\n]+\n\+\+\+ b/[^\n]+[\s\S]+)", re.MULTILINE)
+
+
+@dataclass
+class AgentRunResult:
+    """Outcome of an autonomous agent execution run."""
+
+    success: bool
+    patch: str | None
+    turns: int
+    telemetry: SessionTelemetry
+    conversation: list[ChatMessage] = field(default_factory=list)
+    error: str | None = None
+
+
+def extract_diff_patch(text: str) -> str | None:
+    """Extract unified git diff from model generation text or markdown blocks."""
+    # 1. Search for ```diff block
+    match = DIFF_BLOCK_REGEX.search(text)
+    if match:
+        return match.group(1).strip()
+
+    # 2. Search for raw git diff headers
+    raw_match = RAW_DIFF_REGEX.search(text)
+    if raw_match:
+        diff_candidate = raw_match.group(1).strip()
+        # Clean trailing markdown fences if any
+        if diff_candidate.endswith("```"):
+            diff_candidate = diff_candidate[:-3].strip()
+        return diff_candidate
+
+    return None
+
+
+def run_react_agent(
+    task: dict[str, Any],
+    llm: LLMProvider,
+    inspector: RepoInspector,
+    max_turns: int = 10,
+    context_budget: int = 8000,
+    system_prompt: str | None = None,
+) -> AgentRunResult:
+    """Execute autonomous ReAct loop to investigate and resolve a repository issue.
+
+    Args:
+        task: Benchmark task dictionary containing 'issue_title', 'issue_body', etc.
+        llm: LLMProvider instance (or mock provider).
+        inspector: Sandboxed RepoInspector instance.
+        max_turns: Maximum allowed interaction turns before terminating.
+        context_budget: Approximate max token budget per prompt turn.
+        system_prompt: Optional custom instructions for the agent.
+
+    Returns:
+        AgentRunResult with success indicator, patch, telemetry, and full transcript.
+    """
+    sys_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
+    issue_title = task.get("issue_title", "Untitled Issue")
+    issue_body = task.get("issue_body", "")
+
+    initial_prompt = (
+        f"### ISSUE: {issue_title}\n\n"
+        f"### DESCRIPTION:\n{issue_body}\n\n"
+        "Please investigate the codebase using your inspection tools and generate a unified diff patch to resolve the issue."
+    )
+
+    messages: list[ChatMessage] = [
+        ChatMessage(role="system", content=sys_prompt),
+        ChatMessage(role="user", content=initial_prompt),
+    ]
+
+    telemetry = SessionTelemetry(session_id=f"react-task-{task.get('pr', 'unknown')}")
+    turns_completed = 0
+
+    for turn_idx in range(1, max_turns + 1):
+        turns_completed = turn_idx
+
+        # Enforce context budget on conversation history
+        total_tokens = sum(estimate_tokens(m.content) for m in messages)
+        if total_tokens > context_budget and len(messages) > 3:
+            # Compress middle turns while preserving system and first user message
+            compressed_messages: list[ChatMessage] = [messages[0], messages[1]]
+            for m in messages[2:-1]:
+                if len(m.content) > 600:
+                    compressed_messages.append(
+                        ChatMessage(role=m.role, content=truncate_text(m.content, max_tokens=150))
+                    )
+                else:
+                    compressed_messages.append(m)
+            compressed_messages.append(messages[-1])
+            messages = compressed_messages
+
+        t0 = time.perf_counter()
+        response = llm.complete(messages)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+
+        telemetry.record_turn(
+            model=response.model,
+            prompt_tokens=response.prompt_tokens,
+            completion_tokens=response.completion_tokens,
+            latency_ms=latency_ms,
+        )
+
+        messages.append(ChatMessage(role="assistant", content=response.content))
+
+        # Check if model produced a candidate patch
+        candidate_patch = extract_diff_patch(response.content)
+        if candidate_patch:
+            return AgentRunResult(
+                success=True,
+                patch=candidate_patch,
+                turns=turns_completed,
+                telemetry=telemetry,
+                conversation=messages,
+            )
+
+        # Parse and execute tool calls
+        parse_result = parse_tool_calls(response.content)
+        if parse_result.has_tool_calls:
+            observations: list[str] = []
+            for tool_call in parse_result.tool_calls:
+                obs = execute_tool_call(tool_call, inspector)
+                observations.append(f"[Observation for {tool_call.name}]:\n{obs}")
+            messages.append(ChatMessage(role="user", content="\n\n".join(observations)))
+        elif parse_result.errors:
+            error_feedback = "Tool parsing failed:\n" + "\n".join(f"- {e}" for e in parse_result.errors)
+            messages.append(
+                ChatMessage(
+                    role="user",
+                    content=f"{error_feedback}\nPlease correct your tool call or provide the final patch in a ```diff block.",
+                )
+            )
+        else:
+            messages.append(
+                ChatMessage(
+                    role="user",
+                    content="No tool action or diff patch detected. Please either call an inspection tool (e.g. read_file, search_code) or output your final patch in a ```diff block.",
+                )
+            )
+
+    return AgentRunResult(
+        success=False,
+        patch=None,
+        turns=turns_completed,
+        telemetry=telemetry,
+        conversation=messages,
+        error=f"Exceeded maximum turn budget of {max_turns} turns without producing a patch.",
+    )
