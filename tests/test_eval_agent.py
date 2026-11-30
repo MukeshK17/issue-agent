@@ -56,8 +56,11 @@ def test_evaluate_task_strategy_repair_loop() -> None:
     assert summary.resolved
 
 
-def test_evaluate_task_strategy_react() -> None:
+def test_evaluate_task_strategy_react(tmp_path: Path) -> None:
     task = {"pr_id": 789, "issue_title": "Bug", "issue_body": "Details"}
+    repo_dir = tmp_path / "sandbox"
+    repo_dir.mkdir()
+
     mock_llm = MagicMock()
     mock_llm.complete.return_value = LLMResponse(
         content="I have solved it.\n```diff\n--- a/foo.py\n+++ b/foo.py\n@@ -1 +1 @@\n-old\n+new\n```",
@@ -72,6 +75,7 @@ def test_evaluate_task_strategy_react() -> None:
         task=task,
         strategy="react",
         llm=mock_llm,
+        repo_dir=repo_dir,
         eval_fn=mock_eval,
     )
     assert summary.task_id == "789"
