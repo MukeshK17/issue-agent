@@ -132,6 +132,15 @@ def chunk_ast_python(path: str, content: str) -> list[CodeChunk]:
 
 def chunk_file(path: str, content: str, strategy: str = "ast") -> list[CodeChunk]:
     """Dispatch chunking strategy for a file."""
-    if strategy == "ast" and path.endswith(".py"):
-        return chunk_ast_python(path, content)
+    if strategy == "treesitter":
+        from retrieval.treesitter_chunker import chunk_with_treesitter
+
+        return chunk_with_treesitter(path, content)
+    if strategy == "ast":
+        if path.endswith(".py"):
+            return chunk_ast_python(path, content)
+        from retrieval.treesitter_chunker import chunk_with_treesitter, detect_language
+
+        if detect_language(path) is not None:
+            return chunk_with_treesitter(path, content)
     return chunk_fixed_window(path, content)
