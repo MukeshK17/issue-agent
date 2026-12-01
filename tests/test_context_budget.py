@@ -138,3 +138,12 @@ def test_pack_context_preserves_distinct_default_snippets() -> None:
     assert len(packed.included_snippets) == 4
     assert packed.included_snippets[0].end_line == 2
     assert packed.included_snippets[1].end_line == 2
+
+    # Single multiline snippet should also normalize its end line
+    single = pack_context(
+        system_prompt="sys",
+        issue_text="iss",
+        snippets=[CodeSnippet(path="single.py", content="a = 1\nb = 2\nc = 3\n")],
+        total_budget=500,
+    )
+    assert single.included_snippets[0].end_line == 3

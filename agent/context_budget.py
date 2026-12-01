@@ -124,8 +124,8 @@ def deduplicate_snippets(
     line_overlap_threshold: float = 0.5,
 ) -> list[CodeSnippet]:
     """Deduplicate and merge overlapping CodeSnippet candidates via retrieval.dedup."""
-    if len(snippets) <= 1:
-        return list(snippets)
+    if not snippets:
+        return []
 
     chunks: list[CodeChunk] = []
     # Track original (path, is_unpositioned) so snippets constructed with default
