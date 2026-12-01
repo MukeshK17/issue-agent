@@ -103,3 +103,47 @@ def test_packed_context_to_dict() -> None:
     assert d["included_snippets_count"] == 1
     assert len(d["snippets"]) == 1
     assert d["snippets"][0]["path"] == "test.py"
+
+
+def test_pack_context_deduplicates_overlapping_snippets() -> None:
+    s1 = CodeSnippet(path="app.py", content="def a():\n    return 1\n", start_line=1, end_line=2)
+    s2 = CodeSnippet(path="app.py", content="    return 1\n# extra\n", start_line=2, end_line=3)
+    s3 = CodeSnippet(path="dup.py", content="def a():\n    return 1\n", start_line=1, end_line=2)
+
+    packed = pack_context(
+        system_prompt="sys",
+        issue_text="iss",
+        snippets=[s1, s2, s3],
+        total_budget=500,
+        deduplicate=True,
+    )
+    assert len(packed.included_snippets) == 1
+    assert packed.included_snippets[0].end_line == 3
+    assert "# extra" in packed.included_snippets[0].content
+
+
+def test_pack_context_preserves_distinct_default_snippets() -> None:
+    s1 = CodeSnippet(path="app.py", content="def alpha():\n    return 1\n")
+    s2 = CodeSnippet(path="app.py", content="class Beta:\n    value = 'two'\n")
+    s3 = CodeSnippet(path="one.py", content="ALPHA = 1")
+    s4 = CodeSnippet(path="one.py", content="BETA_SETTING = 'prod'")
+
+    packed = pack_context(
+        system_prompt="sys",
+        issue_text="iss",
+        snippets=[s1, s2, s3, s4],
+        total_budget=500,
+        deduplicate=True,
+    )
+    assert len(packed.included_snippets) == 4
+    assert packed.included_snippets[0].end_line == 2
+    assert packed.included_snippets[1].end_line == 2
+
+    # Single multiline snippet should also normalize its end line
+    single = pack_context(
+        system_prompt="sys",
+        issue_text="iss",
+        snippets=[CodeSnippet(path="single.py", content="a = 1\nb = 2\nc = 3\n")],
+        total_budget=500,
+    )
+    assert single.included_snippets[0].end_line == 3
