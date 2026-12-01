@@ -136,13 +136,13 @@ def deduplicate_snippets(
 
     for s in snippets:
         line_count = max(1, len(s.content.splitlines()))
-        is_default_multiline = s.start_line == 1 and s.end_line == 1 and line_count > 1
+        is_default_position = s.start_line == 1 and s.end_line == 1
         eff_end = (
             s.start_line + line_count - 1
-            if is_default_multiline
+            if is_default_position
             else max(s.start_line, s.end_line)
         )
-        if is_default_multiline:
+        if is_default_position:
             unpositioned_counter += 1
             logical_path = f"{s.path}::__unpositioned_{unpositioned_counter}__"
             origin_paths[logical_path] = s.path
