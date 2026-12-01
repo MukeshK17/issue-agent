@@ -103,3 +103,20 @@ def test_packed_context_to_dict() -> None:
     assert d["included_snippets_count"] == 1
     assert len(d["snippets"]) == 1
     assert d["snippets"][0]["path"] == "test.py"
+
+
+def test_pack_context_deduplicates_overlapping_snippets() -> None:
+    s1 = CodeSnippet(path="app.py", content="def a():\n    return 1\n", start_line=1, end_line=2)
+    s2 = CodeSnippet(path="app.py", content="    return 1\n# extra\n", start_line=2, end_line=3)
+    s3 = CodeSnippet(path="dup.py", content="def a():\n    return 1\n", start_line=1, end_line=2)
+
+    packed = pack_context(
+        system_prompt="sys",
+        issue_text="iss",
+        snippets=[s1, s2, s3],
+        total_budget=500,
+        deduplicate=True,
+    )
+    assert len(packed.included_snippets) == 1
+    assert packed.included_snippets[0].end_line == 3
+    assert "# extra" in packed.included_snippets[0].content
