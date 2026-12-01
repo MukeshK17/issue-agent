@@ -144,6 +144,10 @@ def test_deduplicate_chunks_jaccard_and_embedding() -> None:
     assert len(dedup_j) == 2
 
     encoder = MockVectorEncoder(dim=32)
+    # Positional 6th argument compatibility check for encoder
+    dedup_pos = deduplicate_chunks([c1, c2, c3], 0.9, 0.5, "embedding", True, encoder)
+    assert len(dedup_pos) == 2
+
     dedup_e = deduplicate_chunks([c1, c2, c3], method="embedding", similarity_threshold=0.9, encoder=encoder)
     assert len(dedup_e) == 2
 

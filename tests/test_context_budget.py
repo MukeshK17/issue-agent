@@ -120,3 +120,19 @@ def test_pack_context_deduplicates_overlapping_snippets() -> None:
     assert len(packed.included_snippets) == 1
     assert packed.included_snippets[0].end_line == 3
     assert "# extra" in packed.included_snippets[0].content
+
+
+def test_pack_context_preserves_distinct_default_multiline_snippets() -> None:
+    s1 = CodeSnippet(path="app.py", content="def alpha():\n    return 1\n")
+    s2 = CodeSnippet(path="app.py", content="class Beta:\n    value = 'two'\n")
+
+    packed = pack_context(
+        system_prompt="sys",
+        issue_text="iss",
+        snippets=[s1, s2],
+        total_budget=500,
+        deduplicate=True,
+    )
+    assert len(packed.included_snippets) == 2
+    assert packed.included_snippets[0].end_line == 2
+    assert packed.included_snippets[1].end_line == 2
