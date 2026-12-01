@@ -25,6 +25,7 @@ from retrieval.chunking import CodeChunk, chunk_file
 from retrieval.hybrid import reciprocal_rank_fusion
 from retrieval.query_expansion import expand_query
 from retrieval.snapshot import get_repo_snapshot
+from retrieval.treesitter_chunker import detect_language
 
 DEV_SPLIT_PATH = Path("tasks/dev.json")
 MARIMO_REPO_PATH = Path("data/marimo")
@@ -100,10 +101,21 @@ def evaluate_retrieval(
             continue
 
         # Snapshot codebase at base commit using dynamic source filter
+        if strategy == "treesitter":
+            def _multilang_filter(path: str) -> bool:
+                return (
+                    path.startswith(config.paths.source_prefix)
+                    and detect_language(path) is not None
+                )
+
+            path_filter = _multilang_filter
+        else:
+            path_filter = config.is_python_source
+
         snapshot = get_repo_snapshot(
             repo_path=repo_path,
             commit_sha=base_sha,
-            path_filter=config.is_python_source,
+            path_filter=path_filter,
         )
 
         # Build query
@@ -240,7 +252,11 @@ def main() -> None:
         default=Path("configs/marimo.toml"),
         help="Path to repository configuration TOML file",
     )
-    parser.add_argument("--strategy", choices=["ast", "fixed", "file", "hybrid"], default="ast")
+    parser.add_argument(
+        "--strategy",
+        choices=["ast", "treesitter", "fixed", "file", "hybrid"],
+        default="ast",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Limit number of tasks to evaluate")
     parser.add_argument(
         "--output",
