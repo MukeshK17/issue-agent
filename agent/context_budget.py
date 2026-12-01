@@ -127,17 +127,39 @@ def deduplicate_snippets(
     if len(snippets) <= 1:
         return list(snippets)
 
-    chunks = [
-        CodeChunk(
-            chunk_id=f"{s.path}#L{s.start_line}-L{s.end_line}",
-            path=s.path,
-            start_line=s.start_line,
-            end_line=max(s.start_line, s.end_line),
-            content=s.content,
-            kind="snippet",
+    chunks: list[CodeChunk] = []
+    # Track original (path, is_unpositioned) so snippets constructed with default
+    # (start_line=1, end_line=1) for multi-line content derive proper line counts
+    # and do not collide on line 1 when unrelated.
+    origin_paths: dict[str, str] = {}
+    unpositioned_counter = 0
+
+    for s in snippets:
+        line_count = max(1, len(s.content.splitlines()))
+        is_default_multiline = s.start_line == 1 and s.end_line == 1 and line_count > 1
+        eff_end = (
+            s.start_line + line_count - 1
+            if is_default_multiline
+            else max(s.start_line, s.end_line)
         )
-        for s in snippets
-    ]
+        if is_default_multiline:
+            unpositioned_counter += 1
+            logical_path = f"{s.path}::__unpositioned_{unpositioned_counter}__"
+            origin_paths[logical_path] = s.path
+        else:
+            logical_path = s.path
+
+        chunks.append(
+            CodeChunk(
+                chunk_id=f"{s.path}#L{s.start_line}-L{eff_end}",
+                path=logical_path,
+                start_line=s.start_line,
+                end_line=eff_end,
+                content=s.content,
+                kind="snippet",
+            )
+        )
+
     deduped = deduplicate_chunks(
         chunks,
         similarity_threshold=similarity_threshold,
@@ -145,7 +167,7 @@ def deduplicate_snippets(
     )
     return [
         CodeSnippet(
-            path=c.path,
+            path=origin_paths.get(c.path, c.path),
             content=c.content,
             start_line=c.start_line,
             end_line=c.end_line,

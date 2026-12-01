@@ -181,8 +181,8 @@ def deduplicate_chunks(
     line_overlap_threshold: float = 0.5,
     method: str = "cosine",
     merge_same_file: bool = True,
-    merge_adjacent: bool = False,
     encoder: VectorEncoder | None = None,
+    merge_adjacent: bool = False,
 ) -> list[CodeChunk]:
     """Filter near-duplicates and merge overlapping same-file chunks in priority order.
 
@@ -192,8 +192,8 @@ def deduplicate_chunks(
         line_overlap_threshold: Minimum positive line overlap ratio in [0, 1] to merge same-file chunks.
         method: Similarity metric ('cosine', 'jaccard', or 'embedding').
         merge_same_file: Whether overlapping same-file chunks are merged into one span.
-        merge_adjacent: Whether strictly touching same-file chunks (gap=0) should also merge.
         encoder: Optional VectorEncoder used when method='embedding'.
+        merge_adjacent: Whether strictly touching same-file chunks (gap=0) should also merge.
 
     Returns:
         Deduplicated list of CodeChunk objects preserving highest-priority order.
@@ -204,8 +204,8 @@ def deduplicate_chunks(
         line_overlap_threshold=line_overlap_threshold,
         method=method,
         merge_same_file=merge_same_file,
-        merge_adjacent=merge_adjacent,
         encoder=encoder,
+        merge_adjacent=merge_adjacent,
     )
     return deduped
 
@@ -216,8 +216,8 @@ def deduplicate_with_stats(
     line_overlap_threshold: float = 0.5,
     method: str = "cosine",
     merge_same_file: bool = True,
-    merge_adjacent: bool = False,
     encoder: VectorEncoder | None = None,
+    merge_adjacent: bool = False,
 ) -> tuple[list[CodeChunk], DeduplicationStats]:
     """Deduplicate chunks and return both filtered chunks and DeduplicationStats."""
     if not 0.0 <= similarity_threshold <= 1.0:
