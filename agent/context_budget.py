@@ -10,6 +10,9 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from retrieval.chunking import CodeChunk
+from retrieval.dedup import deduplicate_chunks
+
 
 def estimate_tokens(text: str) -> int:
     """Fast heuristic token count estimation (~3.8 characters per token).
@@ -115,6 +118,42 @@ class PackedContext:
         }
 
 
+def deduplicate_snippets(
+    snippets: list[CodeSnippet],
+    similarity_threshold: float = 0.8,
+    line_overlap_threshold: float = 0.5,
+) -> list[CodeSnippet]:
+    """Deduplicate and merge overlapping CodeSnippet candidates via retrieval.dedup."""
+    if len(snippets) <= 1:
+        return list(snippets)
+
+    chunks = [
+        CodeChunk(
+            chunk_id=f"{s.path}#L{s.start_line}-L{s.end_line}",
+            path=s.path,
+            start_line=s.start_line,
+            end_line=max(s.start_line, s.end_line),
+            content=s.content,
+            kind="snippet",
+        )
+        for s in snippets
+    ]
+    deduped = deduplicate_chunks(
+        chunks,
+        similarity_threshold=similarity_threshold,
+        line_overlap_threshold=line_overlap_threshold,
+    )
+    return [
+        CodeSnippet(
+            path=c.path,
+            content=c.content,
+            start_line=c.start_line,
+            end_line=c.end_line,
+        )
+        for c in deduped
+    ]
+
+
 def pack_context(
     system_prompt: str,
     issue_text: str,
@@ -123,6 +162,7 @@ def pack_context(
     total_budget: int = 8000,
     max_feedback_tokens: int = 2000,
     max_issue_tokens: int = 2000,
+    deduplicate: bool = True,
 ) -> PackedContext:
     """Prioritize and pack prompt components into a fixed token budget.
 
@@ -140,11 +180,12 @@ def pack_context(
         total_budget: Upper token ceiling for total prompt payload.
         max_feedback_tokens: Token cap allocated to test/execution feedback.
         max_issue_tokens: Token cap allocated to issue text.
+        deduplicate: Whether overlapping/near-duplicate snippets are deduplicated first.
 
     Returns:
         PackedContext object containing bounded components and selected snippets.
     """
-    snippets = snippets or []
+    snippets = deduplicate_snippets(snippets or []) if deduplicate else list(snippets or [])
     remaining = total_budget
 
     # 1. System prompt

@@ -89,14 +89,30 @@ def line_overlap_ratio(chunk_a: CodeChunk, chunk_b: CodeChunk) -> float:
     return overlap_lines / min(len_a, len_b)
 
 
+def are_adjacent_chunks(chunk_a: CodeChunk, chunk_b: CodeChunk) -> bool:
+    """Return True if two same-file chunks touch with zero gap and zero overlap."""
+    if chunk_a.path != chunk_b.path:
+        return False
+    first, second = (
+        (chunk_a, chunk_b) if chunk_a.start_line <= chunk_b.start_line else (chunk_b, chunk_a)
+    )
+    return first.end_line + 1 == second.start_line
+
+
 def merge_overlapping_chunks(chunk_a: CodeChunk, chunk_b: CodeChunk) -> CodeChunk:
-    """Merge two overlapping or adjacent chunks from the same file without duplication."""
+    """Merge two overlapping or strictly adjacent chunks from the same file without duplication."""
     if chunk_a.path != chunk_b.path:
         raise ValueError(f"Cannot merge chunks from different files: {chunk_a.path} vs {chunk_b.path}")
 
     first, second = (
         (chunk_a, chunk_b) if chunk_a.start_line <= chunk_b.start_line else (chunk_b, chunk_a)
     )
+
+    if second.start_line > first.end_line + 1:
+        raise ValueError(
+            f"Cannot merge disjoint chunks from {first.path}: "
+            f"L{first.start_line}-L{first.end_line} and L{second.start_line}-L{second.end_line}"
+        )
 
     if second.end_line <= first.end_line:
         # Second chunk is entirely contained within the first
@@ -131,12 +147,41 @@ def merge_overlapping_chunks(chunk_a: CodeChunk, chunk_b: CodeChunk) -> CodeChun
     )
 
 
+def _should_merge_by_range(
+    chunk_a: CodeChunk,
+    chunk_b: CodeChunk,
+    line_overlap_threshold: float,
+    merge_adjacent: bool,
+) -> bool:
+    if chunk_a.path != chunk_b.path:
+        return False
+    if merge_adjacent and are_adjacent_chunks(chunk_a, chunk_b):
+        return True
+    overlap = line_overlap_ratio(chunk_a, chunk_b)
+    return overlap > 0.0 and overlap >= line_overlap_threshold
+
+
+def _compute_similarity(
+    chunk_a: CodeChunk,
+    chunk_b: CodeChunk,
+    method: str,
+    emb_a: list[float] | None = None,
+    emb_b: list[float] | None = None,
+) -> float:
+    if method == "embedding":
+        return cosine_similarity(emb_a or [], emb_b or [])
+    if method == "jaccard":
+        return jaccard_similarity(chunk_a.content, chunk_b.content)
+    return token_cosine_similarity(chunk_a.content, chunk_b.content)
+
+
 def deduplicate_chunks(
     chunks: list[CodeChunk],
     similarity_threshold: float = 0.7,
     line_overlap_threshold: float = 0.5,
     method: str = "cosine",
     merge_same_file: bool = True,
+    merge_adjacent: bool = False,
     encoder: VectorEncoder | None = None,
 ) -> list[CodeChunk]:
     """Filter near-duplicates and merge overlapping same-file chunks in priority order.
@@ -144,9 +189,10 @@ def deduplicate_chunks(
     Args:
         chunks: Candidate CodeChunk objects sorted by retrieval score descending.
         similarity_threshold: Threshold in [0, 1] above which two chunks are duplicates.
-        line_overlap_threshold: Minimum line overlap ratio to merge/dedup same-file chunks.
+        line_overlap_threshold: Minimum positive line overlap ratio in [0, 1] to merge same-file chunks.
         method: Similarity metric ('cosine', 'jaccard', or 'embedding').
         merge_same_file: Whether overlapping same-file chunks are merged into one span.
+        merge_adjacent: Whether strictly touching same-file chunks (gap=0) should also merge.
         encoder: Optional VectorEncoder used when method='embedding'.
 
     Returns:
@@ -158,6 +204,7 @@ def deduplicate_chunks(
         line_overlap_threshold=line_overlap_threshold,
         method=method,
         merge_same_file=merge_same_file,
+        merge_adjacent=merge_adjacent,
         encoder=encoder,
     )
     return deduped
@@ -169,56 +216,116 @@ def deduplicate_with_stats(
     line_overlap_threshold: float = 0.5,
     method: str = "cosine",
     merge_same_file: bool = True,
+    merge_adjacent: bool = False,
     encoder: VectorEncoder | None = None,
 ) -> tuple[list[CodeChunk], DeduplicationStats]:
     """Deduplicate chunks and return both filtered chunks and DeduplicationStats."""
-    if not chunks:
-        return [], DeduplicationStats(original_count=0, final_count=0, removed_count=0, merged_count=0)
+    if not 0.0 <= similarity_threshold <= 1.0:
+        raise ValueError(
+            f"similarity_threshold must be in [0, 1], got {similarity_threshold}"
+        )
+    if not 0.0 <= line_overlap_threshold <= 1.0:
+        raise ValueError(
+            f"line_overlap_threshold must be in [0, 1], got {line_overlap_threshold}"
+        )
 
     if method not in {"cosine", "jaccard", "embedding"}:
         raise ValueError(f"Unsupported similarity method: {method}")
     if method == "embedding" and encoder is None:
         raise ValueError("encoder must be provided when method='embedding'")
 
-    embeddings: list[list[float]] = []
+    if not chunks:
+        return [], DeduplicationStats(original_count=0, final_count=0, removed_count=0, merged_count=0)
+
+    candidate_embeddings: list[list[float]] = []
     if method == "embedding" and encoder is not None:
-        embeddings = encoder.embed_documents([c.content for c in chunks])
+        candidate_embeddings = encoder.embed_documents([c.content for c in chunks])
 
     kept: list[CodeChunk] = []
-    kept_indices: list[int] = []
+    kept_embeddings: list[list[float]] = []
     merged_count = 0
 
+    def _refresh_embedding(slot: int) -> None:
+        if method == "embedding" and encoder is not None:
+            kept_embeddings[slot] = encoder.embed_documents([kept[slot].content])[0]
+
+    def _reconcile_kept(anchor: int) -> int:
+        """Merge or drop any other kept chunks now overlapped/duplicated by kept[anchor]."""
+        nonlocal merged_count
+        changed = True
+        while changed:
+            changed = False
+            i = 0
+            while i < len(kept):
+                if i == anchor:
+                    i += 1
+                    continue
+                can_merge_range = _should_merge_by_range(
+                    kept[anchor],
+                    kept[i],
+                    line_overlap_threshold=line_overlap_threshold,
+                    merge_adjacent=merge_adjacent,
+                )
+                emb_a = kept_embeddings[anchor] if method == "embedding" else None
+                emb_b = kept_embeddings[i] if method == "embedding" else None
+                sim = _compute_similarity(kept[anchor], kept[i], method, emb_a, emb_b)
+
+                if can_merge_range or sim >= similarity_threshold:
+                    if merge_same_file and can_merge_range:
+                        kept[anchor] = merge_overlapping_chunks(kept[anchor], kept[i])
+                        merged_count += 1
+                        _refresh_embedding(anchor)
+                    kept.pop(i)
+                    if method == "embedding":
+                        kept_embeddings.pop(i)
+                    if i < anchor:
+                        anchor -= 1
+                    changed = True
+                    break
+                i += 1
+        return anchor
+
     for idx, candidate in enumerate(chunks):
-        merged_or_dropped = False
+        cand_emb = candidate_embeddings[idx] if method == "embedding" else None
+        matched = False
 
         for k_pos, existing in enumerate(kept):
-            # 1. Check same-file line overlap or adjacency
-            overlap = line_overlap_ratio(existing, candidate)
-            if existing.path == candidate.path and overlap >= line_overlap_threshold:
+            can_merge_range = _should_merge_by_range(
+                existing,
+                candidate,
+                line_overlap_threshold=line_overlap_threshold,
+                merge_adjacent=merge_adjacent,
+            )
+            if can_merge_range:
                 if merge_same_file:
                     kept[k_pos] = merge_overlapping_chunks(existing, candidate)
                     merged_count += 1
-                merged_or_dropped = True
+                    _refresh_embedding(k_pos)
+                    _reconcile_kept(k_pos)
+                matched = True
                 break
 
-            # 2. Compute content similarity
-            if method == "embedding":
-                sim = cosine_similarity(embeddings[kept_indices[k_pos]], embeddings[idx])
-            elif method == "jaccard":
-                sim = jaccard_similarity(existing.content, candidate.content)
-            else:
-                sim = token_cosine_similarity(existing.content, candidate.content)
+            exist_emb = kept_embeddings[k_pos] if method == "embedding" else None
+            sim = _compute_similarity(existing, candidate, method, exist_emb, cand_emb)
 
             if sim >= similarity_threshold:
-                if merge_same_file and existing.path == candidate.path and line_overlap_ratio(existing, candidate) > 0:
+                if merge_same_file and _should_merge_by_range(
+                    existing,
+                    candidate,
+                    line_overlap_threshold=line_overlap_threshold,
+                    merge_adjacent=merge_adjacent,
+                ):
                     kept[k_pos] = merge_overlapping_chunks(existing, candidate)
                     merged_count += 1
-                merged_or_dropped = True
+                    _refresh_embedding(k_pos)
+                    _reconcile_kept(k_pos)
+                matched = True
                 break
 
-        if not merged_or_dropped:
+        if not matched:
             kept.append(candidate)
-            kept_indices.append(idx)
+            if method == "embedding":
+                kept_embeddings.append(cand_emb or [])
 
     stats = DeduplicationStats(
         original_count=len(chunks),
