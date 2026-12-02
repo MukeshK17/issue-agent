@@ -57,6 +57,8 @@ def test_normalize_issue_payload_rejects_pr_and_truncates_comments() -> None:
     assert task["base_sha"] == "deadbeef"
     assert task["comments_count"] == 1
     assert "@alice" in task["problem_statement"]
+    assert "@alice" in task["issue_body"]
+    assert task["raw_issue_body"] == "Steps to reproduce..."
     assert "...[truncated]" in task["problem_statement"]
 
 
@@ -70,13 +72,17 @@ def test_fetch_live_issue_with_mock_http() -> None:
         "state": "open",
     }
     comments_resp = MagicMock()
+    comments_resp.links = {}
     comments_resp.json.return_value = [
         {"user": {"login": "maintainer"}, "body": "Can reproduce on 3.12"},
         {"user": {"login": "reporter"}, "body": "Attached traceback"},
     ]
 
-    def fake_get(url: str, **_kwargs: Any) -> MagicMock:
+    captured_params: list[dict[str, Any] | None] = []
+
+    def fake_get(url: str, **kwargs: Any) -> MagicMock:
         if url.endswith("/comments"):
+            captured_params.append(kwargs.get("params"))
             return comments_resp
         return issue_resp
 
@@ -84,8 +90,41 @@ def test_fetch_live_issue_with_mock_http() -> None:
         "https://github.com/marimo-team/marimo/issues/555",
         max_comments=5,
         http_get=fake_get,
+        test_files=["tests/test_worker.py"],
+        fail_to_pass=["tests.test_worker::test_shutdown"],
     )
     assert task["issue_number"] == 555
     assert task["owner"] == "marimo-team"
     assert task["comments_count"] == 2
-    assert "Can reproduce on 3.12" in task["problem_statement"]
+    assert "Can reproduce on 3.12" in task["issue_body"]
+    assert task["test_files"] == ["tests/test_worker.py"]
+    assert task["fail_to_pass"] == ["tests.test_worker::test_shutdown"]
+    assert captured_params[0] == {"per_page": 5, "sort": "created", "direction": "desc"}
+
+
+def test_fetch_live_issue_paginates_over_100_comments() -> None:
+    issue_resp = MagicMock()
+    issue_resp.json.return_value = {"title": "Many comments", "body": "Body", "comments": 150}
+
+    page1 = MagicMock()
+    page1.json.return_value = [{"user": {"login": "u1"}, "body": f"c{i}"} for i in range(100)]
+    page1.links = {"next": {"url": "https://api.github.com/repos/o/r/issues/1/comments?page=2"}}
+
+    page2 = MagicMock()
+    page2.json.return_value = [{"user": {"login": "u2"}, "body": f"c{100 + i}"} for i in range(50)]
+    page2.links = {}
+
+    def fake_get(url: str, **_kwargs: Any) -> MagicMock:
+        if "page=2" in url:
+            return page2
+        if "/comments" in url:
+            return page1
+        return issue_resp
+
+    task = fetch_live_issue("o/r#1", max_comments=120, http_get=fake_get)
+    assert task["comments_count"] == 120
+    assert "c119" in task["issue_body"]
+    assert "c120" not in task["issue_body"]
+
+    with pytest.raises(ValueError, match="max_comments must be >= 0"):
+        fetch_live_issue("o/r#1", max_comments=-1, http_get=fake_get)

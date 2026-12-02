@@ -1,8 +1,8 @@
 """Live GitHub issue ingestion client and task normalizer.
 
 Fetches open GitHub issues and their discussion comments via the shared
-rate-limit-aware GitHub client and normalizes them into benchmark-compatible
-task dictionaries for autonomous agent solving.
+rate-limit-aware GitHub client and normalizes them into task dictionaries
+for autonomous agent solving (`solve_issue_zero_shot` and `run_react_agent`).
 """
 
 from __future__ import annotations
@@ -69,6 +69,9 @@ def normalize_issue_payload(
     comments_data: list[dict[str, Any]] | None = None,
     base_sha: str = "HEAD",
     max_comment_chars: int = 1200,
+    test_files: list[str] | None = None,
+    fail_to_pass: list[str] | None = None,
+    pass_to_pass: list[str] | None = None,
 ) -> dict[str, Any]:
     """Convert raw GitHub REST API issue and comment payloads into a normalized agent task."""
     if "pull_request" in issue_data:
@@ -87,9 +90,15 @@ def normalize_issue_payload(
             body = body[:max_comment_chars].rstrip() + "\n...[truncated]"
         formatted_comments.append(f"Comment by @{author}:\n{body}")
 
-    sections = [f"# {title}", raw_body] if raw_body else [f"# {title}"]
-    if formatted_comments:
-        sections.append("## Discussion Comments\n" + "\n\n".join(formatted_comments))
+    discussion_block = (
+        "## Discussion Comments\n" + "\n\n".join(formatted_comments)
+        if formatted_comments
+        else ""
+    )
+    issue_body_parts = [p for p in (raw_body, discussion_block) if p]
+    combined_issue_body = "\n\n".join(issue_body_parts).strip()
+
+    sections = [f"# {title}", combined_issue_body] if combined_issue_body else [f"# {title}"]
     problem_statement = "\n\n".join(sections).strip()
 
     labels = [
@@ -104,7 +113,8 @@ def normalize_issue_payload(
         "owner": ref.owner,
         "repo": ref.repo,
         "issue_title": title,
-        "issue_body": raw_body,
+        "issue_body": combined_issue_body,
+        "raw_issue_body": raw_body,
         "problem_statement": problem_statement,
         "labels": labels,
         "state": str(issue_data.get("state", "open")),
@@ -114,10 +124,21 @@ def normalize_issue_payload(
         ),
         "base_sha": base_sha,
         "comments_count": len(formatted_comments),
-        "test_files": [],
-        "fail_to_pass": [],
-        "pass_to_pass": [],
+        "test_files": list(test_files or []),
+        "fail_to_pass": list(fail_to_pass or []),
+        "pass_to_pass": list(pass_to_pass or []),
     }
+
+
+def _next_link_url(response: Any) -> str | None:
+    links = getattr(response, "links", None)
+    if not isinstance(links, dict):
+        return None
+    next_entry = links.get("next")
+    if isinstance(next_entry, dict):
+        url = next_entry.get("url")
+        return str(url) if url else None
+    return None
 
 
 def fetch_live_issue(
@@ -125,25 +146,43 @@ def fetch_live_issue(
     max_comments: int = 10,
     base_sha: str = "HEAD",
     http_get: Callable[..., Any] = github_client.get,
+    test_files: list[str] | None = None,
+    fail_to_pass: list[str] | None = None,
+    pass_to_pass: list[str] | None = None,
 ) -> dict[str, Any]:
     """Fetch a live GitHub issue and recent discussion comments, normalized for agent execution."""
+    if max_comments < 0:
+        raise ValueError(f"max_comments must be >= 0, got {max_comments}")
+
     ref = parse_issue_ref(spec)
     issue_resp = http_get(ref.api_url)
     issue_data: dict[str, Any] = issue_resp.json()
 
     comments_data: list[dict[str, Any]] = []
     if max_comments > 0 and issue_data.get("comments", 0) > 0:
-        comments_resp = http_get(
-            f"{ref.api_url}/comments",
-            params={"per_page": min(max_comments, 100)},
-        )
-        raw_comments = comments_resp.json()
-        if isinstance(raw_comments, list):
-            comments_data = raw_comments[:max_comments]
+        next_url: str | None = f"{ref.api_url}/comments"
+        params: dict[str, Any] | None = {
+            "per_page": min(max_comments, 100),
+            "sort": "created",
+            "direction": "desc",
+        }
+        while next_url and len(comments_data) < max_comments:
+            comments_resp = http_get(next_url, params=params) if params else http_get(next_url)
+            params = None  # Subsequent Link URLs already encode query params
+            raw_comments = comments_resp.json()
+            if not isinstance(raw_comments, list) or not raw_comments:
+                break
+            comments_data.extend(raw_comments)
+            next_url = _next_link_url(comments_resp)
+
+        comments_data = comments_data[:max_comments]
 
     return normalize_issue_payload(
         ref=ref,
         issue_data=issue_data,
         comments_data=comments_data,
         base_sha=base_sha,
+        test_files=test_files,
+        fail_to_pass=fail_to_pass,
+        pass_to_pass=pass_to_pass,
     )
