@@ -149,18 +149,43 @@ def _validate_repo_paths(repo_path: Path, patches: list[FilePatch]) -> str | Non
                 if cur.is_symlink():
                     return f"Unsafe symlinked path in patch: {rel}"
             try:
-                (repo_path / rel_path).resolve().relative_to(resolved_root)
+                resolved_target = (repo_path / rel_path).resolve()
+                resolved_target.relative_to(resolved_root)
             except ValueError:
                 return f"Patch path resolves outside repository root: {rel}"
+
+            target_path = repo_path / rel_path
+            if target_path.is_file() and target_path.stat().st_nlink > 1:
+                return f"Unsafe hard-linked path in patch (nlink={target_path.stat().st_nlink}): {rel}"
     return None
 
 
 def _validate_patches_structure(patches: list[FilePatch]) -> str | None:
-    """Reject malformed file patches that contain headers without any hunks."""
+    """Reject zero-hunk patches, zero-length hunks, and incomplete hunk line counts."""
     for patch in patches:
+        target = patch.new_path if patch.new_path != "/dev/null" else patch.old_path
         if not patch.hunks:
-            target = patch.new_path if patch.new_path != "/dev/null" else patch.old_path
             return f"Patch for '{target}' has headers but contains zero hunks."
+        for hunk in patch.hunks:
+            if hunk.old_length == 0 and hunk.new_length == 0:
+                return f"Patch for '{target}' contains malformed zero-length hunk."
+            old_count = 0
+            new_count = 0
+            for h_line in hunk.lines:
+                if h_line.startswith("\\ No newline"):
+                    continue
+                if h_line == "" or h_line[0] == " ":
+                    old_count += 1
+                    new_count += 1
+                elif h_line[0] == "-":
+                    old_count += 1
+                elif h_line[0] == "+":
+                    new_count += 1
+            if old_count != hunk.old_length or new_count != hunk.new_length:
+                return (
+                    f"Malformed hunk in '{target}': declared (-{hunk.old_length}, +{hunk.new_length}) "
+                    f"but found (-{old_count}, +{new_count})."
+                )
     return None
 
 

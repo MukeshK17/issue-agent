@@ -242,3 +242,38 @@ def test_rejects_path_traversal_symlinks_zero_hunks_and_bad_deletions(tmp_path: 
     assert not res_malformed_del.success
     assert "non-zero new length" in (res_malformed_del.error or "")
     assert (repo / "app.py").exists()
+
+    # Hard-linked target must be rejected
+    hardlink_path = repo / "hardlink.txt"
+    hardlink_path.hardlink_to(outside)
+    hardlink_diff = (
+        "--- a/hardlink.txt\n"
+        "+++ b/hardlink.txt\n"
+        "@@ -1 +1 @@\n"
+        "-top secret\n"
+        "+hacked\n"
+    )
+    res_hard = apply_patch(repo, hardlink_diff, check_first=False, fallback_fuzzy=True)
+    assert not res_hard.success
+    assert "hard-linked" in (res_hard.error or "")
+    assert outside.read_text(encoding="utf-8") == "top secret\n"
+
+    # Zero-length hunk @@ -0,0 +0,0 @@ must be rejected
+    zero_len_diff = "--- a/app.py\n+++ /dev/null\n@@ -0,0 +0,0 @@\n"
+    res_zero_len = apply_patch(repo, zero_len_diff, check_first=True, fallback_fuzzy=True)
+    assert not res_zero_len.success
+    assert "zero-length hunk" in (res_zero_len.error or "")
+    assert (repo / "app.py").exists()
+
+    # Incomplete hunk (declared 2 old/new lines, only 1 provided before prose) must be rejected
+    incomplete_hunk = (
+        "--- a/app.py\n"
+        "+++ b/app.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        "-def greet():\n"
+        "+def hi():\n"
+        "Trailing prose cutting hunk short!\n"
+    )
+    res_inc = apply_patch(repo, incomplete_hunk, check_first=True, fallback_fuzzy=True)
+    assert not res_inc.success
+    assert "Malformed hunk" in (res_inc.error or "")
