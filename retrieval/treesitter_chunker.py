@@ -74,11 +74,14 @@ CLASS_NODE_TYPES = {
     "interface_declaration",
 }
 
+WRAPPER_NODE_TYPES = {
+    "export_statement",
+    "lexical_declaration",
+    "decorated_definition",
+}
+
 ATX_HEADING_REGEX = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)")
 FENCE_OPEN_REGEX = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
-FUNC_VALUE_REGEX = re.compile(
-    r"=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|\bfunction\b"
-)
 
 
 class SyntaxNodeProtocol(Protocol):
@@ -154,23 +157,27 @@ def _default_parser_factory(language: str) -> SyntaxParserProtocol | None:
         return None
 
 
-def _has_descendant_of_type(node: SyntaxNodeProtocol, target_types: set[str]) -> bool:
+def _classify_wrapper_children(node: SyntaxNodeProtocol) -> str:
     for child in node.children:
-        if child.type in target_types or _has_descendant_of_type(child, target_types):
-            return True
-    return False
+        if child.type in CLASS_NODE_TYPES:
+            return "class"
+        if child.type in FUNCTION_NODE_TYPES:
+            return "function"
+        # Recurse through intermediate declarator/value wrappers (e.g. variable_declarator)
+        nested = _classify_wrapper_children(child)
+        if nested != "module_block":
+            return nested
+    return "module_block"
 
 
-def _classify_node_kind(node: SyntaxNodeProtocol, chunk_text: str) -> str:
+def _classify_node_kind(node: SyntaxNodeProtocol) -> str:
     node_type = node.type
-    if node_type in CLASS_NODE_TYPES or _has_descendant_of_type(node, CLASS_NODE_TYPES):
+    if node_type in CLASS_NODE_TYPES:
         return "class"
-    if node_type in FUNCTION_NODE_TYPES or _has_descendant_of_type(node, FUNCTION_NODE_TYPES):
+    if node_type in FUNCTION_NODE_TYPES:
         return "function"
-    if node_type in {"lexical_declaration", "export_statement"} and FUNC_VALUE_REGEX.search(
-        chunk_text
-    ):
-        return "function"
+    if node_type in WRAPPER_NODE_TYPES:
+        return _classify_wrapper_children(node)
     return "module_block"
 
 
@@ -250,7 +257,7 @@ def _extract_chunks_from_tree(
                 start_line=start_line,
                 end_line=end_line,
                 content=chunk_text,
-                kind=_classify_node_kind(node, chunk_text),
+                kind=_classify_node_kind(node),
             )
         )
         covered_lines.update(range(start_line, end_line + 1))

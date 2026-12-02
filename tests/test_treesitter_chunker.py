@@ -164,6 +164,55 @@ def test_markdown_fallback_ignores_fenced_comments_and_non_atx() -> None:
     assert "# another fence comment" in md_chunks[2].content
 
 
+def test_classification_nested_class_and_string_literal_function() -> None:
+    js_code = (
+        'const label = "function";\n'
+        "function outer() {\n"
+        "  class Inner {}\n"
+        "  return new Inner();\n"
+        "}\n"
+        "export function exportedOuter() {\n"
+        "  class Nested {}\n"
+        "  return Nested;\n"
+        "}\n"
+    )
+    tree = _StubTree(
+        root_node=_StubNode(
+            type="program",
+            start_point=(0, 0),
+            end_point=(8, 1),
+            children=[
+                _StubNode("lexical_declaration", (0, 0), (0, 25), []),
+                _StubNode(
+                    "function_declaration",
+                    (1, 0),
+                    (4, 1),
+                    [_StubNode("class_declaration", (2, 2), (2, 16), [])],
+                ),
+                _StubNode(
+                    "export_statement",
+                    (5, 0),
+                    (8, 1),
+                    [
+                        _StubNode(
+                            "function_declaration",
+                            (5, 7),
+                            (8, 1),
+                            [_StubNode("class_declaration", (6, 2), (6, 17), [])],
+                        )
+                    ],
+                ),
+            ],
+        )
+    )
+    chunks = chunk_with_treesitter(
+        "app.js",
+        js_code,
+        parser_factory=lambda lang: _StubParser(tree) if lang == "javascript" else None,
+    )
+    assert [c.kind for c in chunks] == ["module_block", "function", "function"]
+
+
 def test_chunk_js_fixed_window_fallback_and_error_recovery() -> None:
     js_code = "\n".join(f"const x{i} = {i};" for i in range(60))
 
