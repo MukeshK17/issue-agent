@@ -18,7 +18,7 @@ from agent.context_budget import CodeSnippet
 from agent.eval_patch import EvalPatchResult, evaluate_patch
 from agent.git_pr import GitPRResult, submit_patch_pr
 from agent.live_issue import fetch_live_issue
-from agent.llm import LLMProvider, MockLLMProvider
+from agent.llm import LLMProvider, create_llm_provider
 from agent.react_loop import run_react_agent
 from agent.repair_loop import run_repair_loop
 from agent.safety import (
@@ -91,6 +91,9 @@ def solve_live_issue(
     base_branch: str = "main",
     test_files: list[str] | None = None,
     llm: LLMProvider | None = None,
+    provider_name: str = "mock",
+    model: str | None = None,
+    base_url: str | None = None,
     fetch_fn: Callable[..., dict[str, Any]] | None = None,
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
     submit_fn: Callable[..., GitPRResult] = submit_patch_pr,
@@ -106,7 +109,7 @@ def solve_live_issue(
 
     policy = SafetyPolicy(max_cost_usd=max_cost_usd)
     budget = SpendBudgetGuard(max_cost_usd=max_cost_usd, max_total_tokens=policy.max_total_tokens)
-    provider = llm or MockLLMProvider()
+    provider = llm or create_llm_provider(provider=provider_name, model=model, base_url=base_url)
 
     query = f"{task.get('issue_title', '')}\n{task.get('issue_body', '')}".strip()
     snippets = _retrieve_snippets(repo_path, query)
@@ -216,6 +219,14 @@ def main() -> int:
     parser.add_argument("--no-draft", action="store_true", help="Open ready-for-review PR instead of draft")
     parser.add_argument("--base-branch", default="main", help="Target base branch for PR")
     parser.add_argument("--test-files", nargs="*", default=None, help="Optional test files for repair mode")
+    parser.add_argument(
+        "--provider",
+        default="mock",
+        choices=["mock", "ollama", "openai"],
+        help="LLM provider backend (use 'ollama' for local models)",
+    )
+    parser.add_argument("--model", default=None, help="Model name (e.g. qwen2.5-coder:7b or llama3.2)")
+    parser.add_argument("--base-url", default=None, help="Override provider base URL (e.g. http://localhost:11434/v1)")
     args = parser.parse_args()
 
     outcome = solve_live_issue(
@@ -227,6 +238,9 @@ def main() -> int:
         draft=not args.no_draft,
         base_branch=args.base_branch,
         test_files=args.test_files,
+        provider_name=args.provider,
+        model=args.model,
+        base_url=args.base_url,
     )
     if outcome.success:
         print(f"[OK] {outcome.issue_id} ({outcome.strategy}) -> cost=${outcome.cost_usd:.4f}")
