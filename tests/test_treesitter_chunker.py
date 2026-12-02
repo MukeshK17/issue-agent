@@ -148,6 +148,7 @@ def test_markdown_fallback_ignores_fenced_comments_and_non_atx() -> None:
         "#not-a-heading\n"
         "# Setup\n"
         "```python\n"
+        "    ```\n"
         "# comment inside code fence\n"
         "x = 1\n"
         "```\n"
@@ -162,6 +163,52 @@ def test_markdown_fallback_ignores_fenced_comments_and_non_atx() -> None:
     assert "# comment inside code fence" in md_chunks[1].content
     assert "## Usage" in md_chunks[2].content
     assert "# another fence comment" in md_chunks[2].content
+
+
+def test_class_expression_and_all_uncovered_file() -> None:
+    expr_code = "const MyClass = class {\n  method() {}\n};\n"
+    expr_tree = _StubTree(
+        root_node=_StubNode(
+            type="program",
+            start_point=(0, 0),
+            end_point=(2, 2),
+            children=[
+                _StubNode(
+                    "lexical_declaration",
+                    (0, 0),
+                    (2, 2),
+                    [_StubNode("class", (0, 16), (2, 1), [])],
+                )
+            ],
+        )
+    )
+    expr_chunks = chunk_with_treesitter(
+        "expr.js",
+        expr_code,
+        parser_factory=lambda lang: _StubParser(expr_tree) if lang == "javascript" else None,
+    )
+    assert len(expr_chunks) == 1
+    assert expr_chunks[0].kind == "class"
+
+    # File with no target nodes at all should still produce module_block chunk(s)
+    imports_only = "import { a } from './a';\nimport { b } from './b';\n"
+    empty_tree = _StubTree(
+        root_node=_StubNode(
+            type="program",
+            start_point=(0, 0),
+            end_point=(1, 24),
+            children=[_StubNode("import_statement", (0, 0), (0, 24), [])],
+        )
+    )
+    uncovered_chunks = chunk_with_treesitter(
+        "imports.ts",
+        imports_only,
+        parser_factory=lambda lang: _StubParser(empty_tree) if lang == "typescript" else None,
+    )
+    assert len(uncovered_chunks) == 1
+    assert uncovered_chunks[0].kind == "module_block"
+    assert uncovered_chunks[0].start_line == 1
+    assert uncovered_chunks[0].end_line == 2
 
 
 def test_classification_nested_class_and_string_literal_function() -> None:

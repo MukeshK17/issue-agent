@@ -69,6 +69,7 @@ FUNCTION_NODE_TYPES = {
 }
 
 CLASS_NODE_TYPES = {
+    "class",
     "class_declaration",
     "class_definition",
     "interface_declaration",
@@ -82,6 +83,7 @@ WRAPPER_NODE_TYPES = {
 
 ATX_HEADING_REGEX = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)")
 FENCE_OPEN_REGEX = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+FENCE_CLOSE_REGEX = re.compile(r"^\s{0,3}(`{3,}|~{3,})\s*$")
 
 
 class SyntaxNodeProtocol(Protocol):
@@ -262,9 +264,8 @@ def _extract_chunks_from_tree(
         )
         covered_lines.update(range(start_line, end_line + 1))
 
-    if chunks:
-        chunks.extend(_collect_uncovered_blocks(path, lines, covered_lines))
-        chunks.sort(key=lambda c: (c.start_line, c.end_line))
+    chunks.extend(_collect_uncovered_blocks(path, lines, covered_lines))
+    chunks.sort(key=lambda c: (c.start_line, c.end_line))
 
     return chunks
 
@@ -290,14 +291,12 @@ def _chunk_markdown_headings(path: str, content: str) -> list[CodeChunk]:
             if ATX_HEADING_REGEX.match(line):
                 heading_indices.append(idx)
         else:
-            stripped = line.strip()
-            if (
-                stripped
-                and set(stripped) == {active_fence_char}
-                and len(stripped) >= active_fence_len
-            ):
-                active_fence_char = None
-                active_fence_len = 0
+            close_match = FENCE_CLOSE_REGEX.match(line)
+            if close_match:
+                fence = close_match.group(1)
+                if fence[0] == active_fence_char and len(fence) >= active_fence_len:
+                    active_fence_char = None
+                    active_fence_len = 0
 
     if not heading_indices:
         return chunk_fixed_window(path, content)
