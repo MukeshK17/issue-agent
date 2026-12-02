@@ -128,3 +128,12 @@ def test_fetch_live_issue_paginates_over_100_comments() -> None:
 
     with pytest.raises(ValueError, match="max_comments must be >= 0"):
         fetch_live_issue("o/r#1", max_comments=-1, http_get=fake_get)
+    with pytest.raises(ValueError, match="max_comment_chars must be >= 0"):
+        normalize_issue_payload(parse_issue_ref("o/r#1"), {"title": "T"}, max_comment_chars=-1)
+
+    closed_resp = MagicMock()
+    closed_resp.json.return_value = {"title": "Old", "state": "closed", "comments": 3}
+    with pytest.raises(ValueError, match="only open issues are accepted"):
+        fetch_live_issue("o/r#2", http_get=lambda _u, **_kw: closed_resp)
+    closed_task = fetch_live_issue("o/r#2", http_get=lambda _u, **_kw: closed_resp, allow_closed=True)
+    assert closed_task["state"] == "closed"

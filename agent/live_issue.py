@@ -74,6 +74,8 @@ def normalize_issue_payload(
     pass_to_pass: list[str] | None = None,
 ) -> dict[str, Any]:
     """Convert raw GitHub REST API issue and comment payloads into a normalized agent task."""
+    if max_comment_chars < 0:
+        raise ValueError(f"max_comment_chars must be >= 0, got {max_comment_chars}")
     if "pull_request" in issue_data:
         raise ValueError(f"{ref.slug} is a Pull Request, not a standalone issue.")
 
@@ -149,6 +151,7 @@ def fetch_live_issue(
     test_files: list[str] | None = None,
     fail_to_pass: list[str] | None = None,
     pass_to_pass: list[str] | None = None,
+    allow_closed: bool = False,
 ) -> dict[str, Any]:
     """Fetch a live GitHub issue and recent discussion comments, normalized for agent execution."""
     if max_comments < 0:
@@ -157,6 +160,10 @@ def fetch_live_issue(
     ref = parse_issue_ref(spec)
     issue_resp = http_get(ref.api_url)
     issue_data: dict[str, Any] = issue_resp.json()
+
+    issue_state = str(issue_data.get("state", "open")).lower()
+    if not allow_closed and issue_state != "open":
+        raise ValueError(f"{ref.slug} is {issue_state}; only open issues are accepted by default.")
 
     comments_data: list[dict[str, Any]] = []
     if max_comments > 0 and issue_data.get("comments", 0) > 0:
