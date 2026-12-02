@@ -1,12 +1,13 @@
 """Multi-language syntax chunking via Tree-sitter with graceful fallback.
 
-Extends AST-aware chunking beyond Python to JavaScript, TypeScript, and Markdown
-without making network calls. Falls back gracefully to fixed sliding windows when
-optional Tree-sitter grammars are unavailable in the runtime environment.
+Extends AST-aware chunking beyond Python to JavaScript, TypeScript, TSX, and Markdown
+without making network calls. Falls back gracefully to Python AST, Markdown heading
+segmentation, or fixed sliding windows when Tree-sitter grammars are unavailable.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
@@ -18,7 +19,7 @@ EXTENSION_TO_LANGUAGE: dict[str, str] = {
     ".jsx": "javascript",
     ".mjs": "javascript",
     ".ts": "typescript",
-    ".tsx": "typescript",
+    ".tsx": "tsx",
     ".md": "markdown",
     ".markdown": "markdown",
 }
@@ -38,6 +39,14 @@ TARGET_NODE_TYPES: dict[str, set[str]] = {
         "export_statement",
         "lexical_declaration",
     },
+    "tsx": {
+        "function_declaration",
+        "class_declaration",
+        "interface_declaration",
+        "type_alias_declaration",
+        "export_statement",
+        "lexical_declaration",
+    },
     "markdown": {
         "section",
         "atx_heading",
@@ -48,6 +57,33 @@ TARGET_NODE_TYPES: dict[str, set[str]] = {
         "decorated_definition",
     },
 }
+
+FUNCTION_NODE_TYPES = {
+    "function_declaration",
+    "function_definition",
+    "function_expression",
+    "arrow_function",
+    "generator_function",
+    "generator_function_declaration",
+    "method_definition",
+}
+
+CLASS_NODE_TYPES = {
+    "class",
+    "class_declaration",
+    "class_definition",
+    "interface_declaration",
+}
+
+WRAPPER_NODE_TYPES = {
+    "export_statement",
+    "lexical_declaration",
+    "decorated_definition",
+}
+
+ATX_HEADING_REGEX = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)")
+FENCE_OPEN_REGEX = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+FENCE_CLOSE_REGEX = re.compile(r"^\s{0,3}(`{3,}|~{3,})\s*$")
 
 
 class SyntaxNodeProtocol(Protocol):
@@ -100,6 +136,7 @@ def _default_parser_factory(language: str) -> SyntaxParserProtocol | None:
         "python": "tree_sitter_python",
         "javascript": "tree_sitter_javascript",
         "typescript": "tree_sitter_typescript",
+        "tsx": "tree_sitter_typescript",
         "markdown": "tree_sitter_markdown",
     }
     mod_name = grammar_modules.get(language)
@@ -108,7 +145,12 @@ def _default_parser_factory(language: str) -> SyntaxParserProtocol | None:
 
     try:
         mod = __import__(mod_name)
-        lang_fn = getattr(mod, "language_typescript", None) if language == "typescript" else getattr(mod, "language", None)
+        if language == "tsx":
+            lang_fn = getattr(mod, "language_tsx", None)
+        elif language == "typescript":
+            lang_fn = getattr(mod, "language_typescript", None)
+        else:
+            lang_fn = getattr(mod, "language", None)
         if lang_fn is None:
             return None
         ts_lang = Language(lang_fn())
@@ -117,12 +159,73 @@ def _default_parser_factory(language: str) -> SyntaxParserProtocol | None:
         return None
 
 
-def _classify_node_kind(node_type: str) -> str:
-    if "class" in node_type or "interface" in node_type:
-        return "class"
-    if "function" in node_type or "method" in node_type or "lexical" in node_type:
-        return "function"
+def _classify_wrapper_children(node: SyntaxNodeProtocol) -> str:
+    for child in node.children:
+        if child.type in CLASS_NODE_TYPES:
+            return "class"
+        if child.type in FUNCTION_NODE_TYPES:
+            return "function"
+        # Recurse through intermediate declarator/value wrappers (e.g. variable_declarator)
+        nested = _classify_wrapper_children(child)
+        if nested != "module_block":
+            return nested
     return "module_block"
+
+
+def _classify_node_kind(node: SyntaxNodeProtocol) -> str:
+    node_type = node.type
+    if node_type in CLASS_NODE_TYPES:
+        return "class"
+    if node_type in FUNCTION_NODE_TYPES:
+        return "function"
+    if node_type in WRAPPER_NODE_TYPES:
+        return _classify_wrapper_children(node)
+    return "module_block"
+
+
+def _collect_uncovered_blocks(
+    path: str,
+    lines: list[str],
+    covered_lines: set[int],
+) -> list[CodeChunk]:
+    blocks: list[CodeChunk] = []
+    uncovered_start: int | None = None
+
+    for lineno in range(1, len(lines) + 1):
+        if lineno not in covered_lines:
+            if uncovered_start is None:
+                uncovered_start = lineno
+        else:
+            if uncovered_start is not None:
+                chunk_lines = lines[uncovered_start - 1 : lineno - 1]
+                if "".join(chunk_lines).strip():
+                    blocks.append(
+                        CodeChunk(
+                            chunk_id=f"{path}#L{uncovered_start}-L{lineno - 1}",
+                            path=path,
+                            start_line=uncovered_start,
+                            end_line=lineno - 1,
+                            content="".join(chunk_lines),
+                            kind="module_block",
+                        )
+                    )
+                uncovered_start = None
+
+    if uncovered_start is not None:
+        chunk_lines = lines[uncovered_start - 1 :]
+        if "".join(chunk_lines).strip():
+            blocks.append(
+                CodeChunk(
+                    chunk_id=f"{path}#L{uncovered_start}-L{len(lines)}",
+                    path=path,
+                    start_line=uncovered_start,
+                    end_line=len(lines),
+                    content="".join(chunk_lines),
+                    kind="module_block",
+                )
+            )
+
+    return blocks
 
 
 def _extract_chunks_from_tree(
@@ -137,6 +240,7 @@ def _extract_chunks_from_tree(
 
     target_types = TARGET_NODE_TYPES.get(language, set())
     chunks: list[CodeChunk] = []
+    covered_lines: set[int] = set()
 
     for node in tree.root_node.children:
         if node.type not in target_types:
@@ -155,22 +259,45 @@ def _extract_chunks_from_tree(
                 start_line=start_line,
                 end_line=end_line,
                 content=chunk_text,
-                kind=_classify_node_kind(node.type),
+                kind=_classify_node_kind(node),
             )
         )
+        covered_lines.update(range(start_line, end_line + 1))
+
+    chunks.extend(_collect_uncovered_blocks(path, lines, covered_lines))
+    chunks.sort(key=lambda c: (c.start_line, c.end_line))
 
     return chunks
 
 
 def _chunk_markdown_headings(path: str, content: str) -> list[CodeChunk]:
-    """Chunk Markdown files cleanly along top-level/secondary heading boundaries."""
+    """Chunk Markdown files along valid ATX heading boundaries outside fenced code blocks."""
     lines = content.splitlines(keepends=True)
     if not lines:
         return []
 
-    heading_indices = [
-        idx for idx, line in enumerate(lines) if line.lstrip().startswith("#")
-    ]
+    heading_indices: list[int] = []
+    active_fence_char: str | None = None
+    active_fence_len = 0
+
+    for idx, line in enumerate(lines):
+        fence_match = FENCE_OPEN_REGEX.match(line)
+        if active_fence_char is None:
+            if fence_match:
+                fence = fence_match.group(1)
+                active_fence_char = fence[0]
+                active_fence_len = len(fence)
+                continue
+            if ATX_HEADING_REGEX.match(line):
+                heading_indices.append(idx)
+        else:
+            close_match = FENCE_CLOSE_REGEX.match(line)
+            if close_match:
+                fence = close_match.group(1)
+                if fence[0] == active_fence_char and len(fence) >= active_fence_len:
+                    active_fence_char = None
+                    active_fence_len = 0
+
     if not heading_indices:
         return chunk_fixed_window(path, content)
 
@@ -216,7 +343,7 @@ def chunk_with_treesitter(
 ) -> list[CodeChunk]:
     """Chunk source or Markdown files via Tree-sitter syntax trees with fallback.
 
-    Supports `.py`, `.js`/`.jsx`, `.ts`/`.tsx`, and `.md`/`.markdown`.
+    Supports `.py`, `.js`/`.jsx`/`.mjs`, `.ts`, `.tsx`, and `.md`/`.markdown`.
     Falls back to Python `ast` for `.py`, heading sectioning for `.md`, and
     fixed sliding window when Tree-sitter parsers are unavailable.
     """

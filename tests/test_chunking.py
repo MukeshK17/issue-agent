@@ -43,5 +43,11 @@ def test_chunk_file_dispatch() -> None:
     ast_chunks = chunk_file("module.py", code, strategy="ast")
     assert any(c.kind == "function" for c in ast_chunks)
 
+    ts_chunks = chunk_file("module.py", code, strategy="treesitter")
+    assert any(c.kind == "function" for c in ts_chunks)
+
+    md_chunks = chunk_file("README.md", "# Title\nBody\n## Sub\nMore\n", strategy="ast")
+    assert len(md_chunks) == 2
+
     fixed_chunks = chunk_file("module.py", code, strategy="fixed")
     assert all(c.kind == "fixed" for c in fixed_chunks)
