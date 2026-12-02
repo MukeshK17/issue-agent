@@ -130,3 +130,77 @@ def test_apply_patch_fuzzy_fallback_and_errors(tmp_path: Path) -> None:
     assert not check_patch(tmp_path / "missing", drifted_diff).success
     assert not check_patch(tmp_path, "just plain text").success
     assert not apply_patch(tmp_path, "").success
+
+
+def test_raw_diff_trims_trailing_prose(tmp_path: Path) -> None:
+    _init_temp_git_repo(tmp_path)
+    raw_llm = (
+        "Sure! Here is the raw unified diff:\n\n"
+        "--- a/app.py\n"
+        "+++ b/app.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " def greet():\n"
+        "-    return 'hello'\n"
+        "+    return 'fixed'\n"
+        "\n"
+        "Hope this resolves the issue! Let me know if you need anything else.\n"
+    )
+    normalized = normalize_diff(raw_llm)
+    assert "Hope this resolves" not in normalized
+    res = apply_patch(tmp_path, raw_llm)
+    assert res.success
+    assert res.applied_via == "git_apply"
+    assert "return 'fixed'" in (tmp_path / "app.py").read_text(encoding="utf-8")
+
+
+def test_rejects_path_traversal_symlinks_zero_hunks_and_bad_deletions(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_temp_git_repo(repo)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("top secret\n", encoding="utf-8")
+
+    # Path traversal
+    traversal_diff = (
+        "--- a/../secret.txt\n"
+        "+++ b/../secret.txt\n"
+        "@@ -1 +1 @@\n"
+        "-top secret\n"
+        "+hacked\n"
+    )
+    res_trav = apply_patch(repo, traversal_diff, check_first=False, fallback_fuzzy=True)
+    assert not res_trav.success
+    assert "outside repository boundary" in (res_trav.error or "")
+    assert outside.read_text(encoding="utf-8") == "top secret\n"
+
+    # Symlink escape
+    (repo / "link.txt").symlink_to(outside)
+    symlink_diff = (
+        "--- a/link.txt\n"
+        "+++ b/link.txt\n"
+        "@@ -1 +1 @@\n"
+        "-top secret\n"
+        "+hacked\n"
+    )
+    res_sym = apply_patch(repo, symlink_diff, check_first=False, fallback_fuzzy=True)
+    assert not res_sym.success
+    assert "symlink" in (res_sym.error or "").lower()
+    assert outside.read_text(encoding="utf-8") == "top secret\n"
+
+    # Zero-hunk malformed header
+    zero_hunk_diff = "--- a/app.py\n+++ b/app.py\n"
+    res_zero = apply_patch(repo, zero_hunk_diff)
+    assert not res_zero.success
+    assert "zero hunks" in (res_zero.error or "")
+
+    # Mismatched deletion must NOT delete app.py via fuzzy fallback
+    bad_delete = (
+        "--- a/app.py\n"
+        "+++ /dev/null\n"
+        "@@ -1 +0,0 @@\n"
+        "-unrelated content that does not match\n"
+    )
+    res_del = apply_patch(repo, bad_delete, check_first=True, fallback_fuzzy=True)
+    assert not res_del.success
+    assert "does not match existing file" in (res_del.error or "")
+    assert (repo / "app.py").exists()
