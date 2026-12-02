@@ -97,7 +97,7 @@ def _trim_raw_diff(text: str) -> str:
             kept.append(line)
             continue
 
-        if HEADER_LINE_REGEX.match(line):
+        if HEADER_LINE_REGEX.match(line) or line.startswith("\\ No newline"):
             kept.append(line)
             continue
 
@@ -180,11 +180,27 @@ def _validate_deletions_for_fuzzy(repo_path: Path, patches: list[FilePatch]) -> 
 
         expected_old: list[str] = []
         for hunk in patch.hunks:
+            if hunk.new_length != 0:
+                return (
+                    f"Deletion hunk for '{patch.old_path}' has non-zero new length "
+                    f"({hunk.new_length}); refusing fuzzy deletion."
+                )
+            hunk_old: list[str] = []
             for h_line in hunk.lines:
-                if not h_line:
-                    expected_old.append("")
-                elif h_line[0] in (" ", "-"):
-                    expected_old.append(h_line[1:])
+                if h_line.startswith("\\ No newline"):
+                    continue
+                if not h_line or h_line[0] != "-":
+                    return (
+                        f"Deletion hunk for '{patch.old_path}' contains non-deletion line; "
+                        "refusing fuzzy deletion."
+                    )
+                hunk_old.append(h_line[1:])
+            if len(hunk_old) != hunk.old_length:
+                return (
+                    f"Deletion hunk line count ({len(hunk_old)}) does not match header "
+                    f"old_length ({hunk.old_length}) for '{patch.old_path}'."
+                )
+            expected_old.extend(hunk_old)
 
         if actual_lines != expected_old:
             return (

@@ -152,6 +152,30 @@ def test_raw_diff_trims_trailing_prose(tmp_path: Path) -> None:
     assert res.applied_via == "git_apply"
     assert "return 'fixed'" in (tmp_path / "app.py").read_text(encoding="utf-8")
 
+    # Multi-file raw diff with '\ No newline at end of file' after completed hunk
+    (tmp_path / "second.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "second.py"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "add second"], cwd=tmp_path, check=True, capture_output=True)
+    raw_multi = (
+        "--- a/app.py\n"
+        "+++ b/app.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " def greet():\n"
+        "-    return 'fixed'\n"
+        "+    return 'done'\n"
+        "\\ No newline at end of file\n"
+        "--- a/second.py\n"
+        "+++ b/second.py\n"
+        "@@ -1 +1 @@\n"
+        "-x = 1\n"
+        "+x = 2\n"
+        "\nExplanation after multi-file diff.\n"
+    )
+    trimmed_multi = normalize_diff(raw_multi)
+    assert "\\ No newline at end of file" in trimmed_multi
+    assert "+++ b/second.py" in trimmed_multi
+    assert "Explanation after multi-file diff" not in trimmed_multi
+
 
 def test_rejects_path_traversal_symlinks_zero_hunks_and_bad_deletions(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
@@ -203,4 +227,18 @@ def test_rejects_path_traversal_symlinks_zero_hunks_and_bad_deletions(tmp_path: 
     res_del = apply_patch(repo, bad_delete, check_first=True, fallback_fuzzy=True)
     assert not res_del.success
     assert "does not match existing file" in (res_del.error or "")
+    assert (repo / "app.py").exists()
+
+    # Malformed deletion with '+' line (new_length=1) must NOT unlink file via fuzzy fallback
+    malformed_delete = (
+        "--- a/app.py\n"
+        "+++ /dev/null\n"
+        "@@ -1,2 +0,1 @@\n"
+        "-def greet():\n"
+        "-    return 'hello'\n"
+        "+unexpected addition\n"
+    )
+    res_malformed_del = apply_patch(repo, malformed_delete, check_first=True, fallback_fuzzy=True)
+    assert not res_malformed_del.success
+    assert "non-zero new length" in (res_malformed_del.error or "")
     assert (repo / "app.py").exists()
