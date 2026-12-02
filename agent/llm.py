@@ -164,3 +164,42 @@ class OpenAICompatibleProvider:
             cost_usd=cost,
             model=self.model,
         )
+
+
+class OllamaProvider(OpenAICompatibleProvider):
+    """Local Ollama provider using Ollama's OpenAI-compatible chat endpoint."""
+
+    def __init__(
+        self,
+        model: str = "qwen2.5-coder:7b",
+        base_url: str | None = None,
+        timeout: int = 120,
+    ) -> None:
+        resolved_url = base_url or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+        super().__init__(
+            model=model,
+            api_key="ollama",
+            base_url=resolved_url,
+            timeout=timeout,
+        )
+
+
+def create_llm_provider(
+    provider: str = "mock",
+    model: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> LLMProvider:
+    """Factory creating an LLMProvider from CLI/config provider name."""
+    name = provider.strip().lower()
+    if name == "mock":
+        return MockLLMProvider(model=model or "mock-model")
+    if name == "ollama":
+        return OllamaProvider(model=model or "qwen2.5-coder:7b", base_url=base_url)
+    if name == "openai":
+        return OpenAICompatibleProvider(
+            model=model or "gpt-4o-mini",
+            api_key=api_key,
+            base_url=base_url or "https://api.openai.com/v1",
+        )
+    raise ValueError(f"Unsupported LLM provider '{provider}'. Expected mock, ollama, or openai.")

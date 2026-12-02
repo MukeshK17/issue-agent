@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from agent.llm import (
@@ -9,7 +10,9 @@ from agent.llm import (
     LLMProvider,
     LLMResponse,
     MockLLMProvider,
+    OllamaProvider,
     OpenAICompatibleProvider,
+    create_llm_provider,
 )
 
 
@@ -94,3 +97,20 @@ def test_openai_compatible_provider_mocked_http() -> None:
         assert res.completion_tokens == 40
         assert res.cost_usd > 0.0
         assert res.model == "gpt-4o-mini"
+
+
+def test_ollama_provider_and_factory() -> None:
+    ollama = create_llm_provider("ollama", model="llama3.2")
+    assert isinstance(ollama, OllamaProvider)
+    assert ollama.model == "llama3.2"
+    assert ollama.base_url == "http://localhost:11434/v1"
+
+    openai_p = create_llm_provider("openai", model="gpt-4o")
+    assert isinstance(openai_p, OpenAICompatibleProvider)
+    assert openai_p.model == "gpt-4o"
+
+    mock_p = create_llm_provider("mock")
+    assert isinstance(mock_p, MockLLMProvider)
+
+    with pytest.raises(ValueError, match="Unsupported LLM provider"):
+        create_llm_provider("unknown_backend")
