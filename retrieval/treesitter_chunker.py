@@ -228,6 +228,52 @@ def _collect_uncovered_blocks(
     return blocks
 
 
+def _collect_markdown_sections(
+    path: str,
+    lines: list[str],
+    root_node: SyntaxNodeProtocol,
+) -> tuple[list[CodeChunk], set[int]]:
+    """Extract non-overlapping Markdown section chunks from nested Tree-sitter section nodes."""
+    chunks: list[CodeChunk] = []
+    covered_lines: set[int] = set()
+
+    def _visit(node: SyntaxNodeProtocol) -> None:
+        if node.type != "section":
+            for child in node.children:
+                _visit(child)
+            return
+
+        child_sections = [c for c in node.children if c.type == "section"]
+        start_line = node.start_point[0] + 1
+        if child_sections:
+            end_line = min(len(lines), child_sections[0].start_point[0])
+        elif node.end_point[1] == 0 and node.end_point[0] > node.start_point[0]:
+            end_line = min(len(lines), node.end_point[0])
+        else:
+            end_line = min(len(lines), node.end_point[0] + 1)
+
+        if end_line >= start_line:
+            chunk_text = "".join(lines[start_line - 1 : end_line])
+            if chunk_text.strip():
+                chunks.append(
+                    CodeChunk(
+                        chunk_id=f"{path}::section#L{start_line}-L{end_line}",
+                        path=path,
+                        start_line=start_line,
+                        end_line=end_line,
+                        content=chunk_text,
+                        kind="module_block",
+                    )
+                )
+                covered_lines.update(range(start_line, end_line + 1))
+
+        for child_sec in child_sections:
+            _visit(child_sec)
+
+    _visit(root_node)
+    return chunks, covered_lines
+
+
 def _extract_chunks_from_tree(
     path: str,
     content: str,
@@ -237,6 +283,13 @@ def _extract_chunks_from_tree(
     lines = content.splitlines(keepends=True)
     if not lines:
         return []
+
+    if language == "markdown":
+        md_chunks, md_covered = _collect_markdown_sections(path, lines, tree.root_node)
+        if md_chunks:
+            md_chunks.extend(_collect_uncovered_blocks(path, lines, md_covered))
+            md_chunks.sort(key=lambda c: (c.start_line, c.end_line))
+            return md_chunks
 
     target_types = TARGET_NODE_TYPES.get(language, set())
     chunks: list[CodeChunk] = []
