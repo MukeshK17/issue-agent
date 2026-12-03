@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from agent.eval_patch import EvalPatchResult, evaluate_patch
-from agent.llm import LLMProvider, MockLLMProvider
+from agent.graph import retrieve_context_node
+from agent.llm import LLMProvider, MockLLMProvider, create_llm_provider
 from agent.react_loop import run_react_agent
 from agent.repair_loop import run_repair_loop
 from agent.tools import RepoInspector
@@ -62,7 +63,7 @@ def evaluate_task_strategy(
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
 ) -> TaskEvalSummary:
     """Evaluate a single task using the designated agent strategy."""
-    task_id = str(task.get("pr_id") or task.get("id") or "unknown")
+    task_id = str(task.get("pr_id") or task.get("pr_number") or task.get("id") or "unknown")
 
     try:
         if strategy == "zero_shot":
@@ -132,7 +133,7 @@ def evaluate_task_strategy(
                 task=task,
                 llm=llm,
                 inspector=inspector,
-                max_turns=3,
+                max_turns=6,
             )
             if not react_res.patch:
                 return TaskEvalSummary(
@@ -181,6 +182,8 @@ def run_benchmark(
     llm: LLMProvider | None = None,
     output_path: Path | str = "data/eval_agent_results.json",
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
+    repo_dir: Path | str = "data/marimo",
+    retrieve_context: bool = False,
 ) -> BenchmarkReport:
     """Run agent evaluation benchmark across dev tasks and save results."""
     path = Path(tasks_path)
@@ -197,10 +200,16 @@ def run_benchmark(
     summaries: list[TaskEvalSummary] = []
 
     for task in tasks:
+        code_context: Any = ""
+        if retrieve_context and strategy in ("zero_shot", "repair_loop"):
+            ctx_state = retrieve_context_node({"task": task, "repo_dir": str(repo_dir)})
+            code_context = ctx_state.get("snippets", [])
         summary = evaluate_task_strategy(
             task=task,
             strategy=strategy,
             llm=provider,
+            code_context=code_context,
+            repo_dir=repo_dir,
             eval_fn=eval_fn,
         )
         summaries.append(summary)
@@ -230,18 +239,42 @@ def run_benchmark(
 
 
 def main() -> None:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
+
     parser = argparse.ArgumentParser(description="Evaluate agent benchmark on dev split.")
     parser.add_argument("--tasks", default="tasks/dev.json", help="Path to dev tasks JSON")
     parser.add_argument("--strategy", default="zero_shot", choices=["zero_shot", "repair_loop", "react"])
     parser.add_argument("--limit", type=int, default=None, help="Limit number of evaluated tasks")
+    parser.add_argument("--repo-dir", default="data/marimo", help="Target repository directory")
+    parser.add_argument("--provider", default="mock", choices=["mock", "ollama", "openai"], help="LLM provider")
+    parser.add_argument("--model", default=None, help="LLM model name override")
+    parser.add_argument("--base-url", default=None, help="Optional API base URL override")
+    parser.add_argument(
+        "--retrieve-context",
+        action="store_true",
+        help="Retrieve BM25 code snippets from --repo-dir for zero_shot and repair_loop",
+    )
     parser.add_argument("--out", default="data/eval_agent_results.json", help="Output path")
     args = parser.parse_args()
 
+    llm = create_llm_provider(
+        provider=args.provider,
+        model=args.model,
+        base_url=args.base_url,
+    )
     report = run_benchmark(
         tasks_path=args.tasks,
         strategy=args.strategy,
         limit=args.limit,
+        llm=llm,
         output_path=args.out,
+        repo_dir=args.repo_dir,
+        retrieve_context=args.retrieve_context,
     )
     print(f"Benchmark completed: {report.resolved_tasks}/{report.total_tasks} resolved ({report.resolve_rate:.1%})")
 

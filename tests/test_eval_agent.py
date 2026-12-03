@@ -124,3 +124,39 @@ def test_main_cli_entrypoint(tmp_path: Path) -> None:
         main()
 
     assert out_json.exists()
+
+
+def test_main_cli_provider_and_retrieve_context(tmp_path: Path) -> None:
+    dev_json = tmp_path / "dev.json"
+    dev_json.write_text(json.dumps([{"pr_number": 42, "issue_title": "Bug"}]), encoding="utf-8")
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    (repo_dir / "mod.py").write_text("def bug():\n    return 1\n", encoding="utf-8")
+    out_json = tmp_path / "out_ctx.json"
+
+    with (
+        patch(
+            "sys.argv",
+            [
+                "eval_agent.py",
+                "--tasks",
+                str(dev_json),
+                "--repo-dir",
+                str(repo_dir),
+                "--provider",
+                "mock",
+                "--model",
+                "custom-mock",
+                "--retrieve-context",
+                "--out",
+                str(out_json),
+            ],
+        ),
+        patch("evals.eval_agent.evaluate_patch", return_value=EvalPatchResult(applied=True, resolved=True)),
+    ):
+        from evals.eval_agent import main
+
+        main()
+
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["results"][0]["task_id"] == "42"
