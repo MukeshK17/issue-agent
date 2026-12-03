@@ -173,7 +173,7 @@ class OllamaProvider(OpenAICompatibleProvider):
         self,
         model: str = "qwen2.5-coder:7b",
         base_url: str | None = None,
-        timeout: int = 120,
+        timeout: int = 300,
     ) -> None:
         resolved_url = base_url or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
         super().__init__(
