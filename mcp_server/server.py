@@ -190,14 +190,19 @@ def create_fastmcp_server(
     """Create and configure an official MCP FastMCP server wrapping MCPToolRegistry."""
     if fastmcp_cls is None:
         try:
-            from mcp.server.fastmcp import FastMCP  # type: ignore[import-not-found]
+            from mcp.server.mcpserver import MCPServer  # type: ignore[import-not-found]
 
-            fastmcp_cls = FastMCP
-        except ImportError as exc:
-            raise ImportError(
-                "The official `mcp` package is required to run the MCP stdio server. "
-                "Install it with `pip install mcp`."
-            ) from exc
+            fastmcp_cls = MCPServer
+        except ImportError:
+            try:
+                from mcp.server.fastmcp import FastMCP  # type: ignore[import-not-found]
+
+                fastmcp_cls = FastMCP
+            except ImportError as exc:
+                raise ImportError(
+                    "The official `mcp` package is required to run the MCP stdio server. "
+                    "Install it with `pip install mcp`."
+                ) from exc
 
     registry = MCPToolRegistry(repo_root=repo_root)
     mcp = fastmcp_cls(server_name)
