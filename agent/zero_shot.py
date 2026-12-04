@@ -8,16 +8,24 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from agent.context_budget import CodeSnippet, pack_context
 from agent.llm import ChatMessage, LLMProvider
-from agent.react_loop import extract_diff_patch
+from agent.react_loop import extract_candidate_patch
 
 ZERO_SHOT_SYSTEM_PROMPT = """You are an expert software engineer resolving a GitHub issue.
-You are given the issue description and relevant repository code snippets.
-Generate a complete, valid git unified diff patch (formatted with `--- a/...` and `+++ b/...`) that fixes the bug.
-Enclose your patch inside a ```diff code block. Do not include explanation outside the patch block.
+You are given the issue description and relevant repository code snippets (prefixed with line numbers like `  12 | ...` for reference).
+Output one or more SEARCH/REPLACE edit blocks formatted as:
+```edit path/to/file.py
+<<<<<<< SEARCH
+exact existing lines from the file (copied verbatim, WITHOUT the `  12 | ` line-number prefix)
+=======
+replacement lines
+>>>>>>> REPLACE
+```
+Do not include explanation outside the edit block(s). (If needed, a standard ```diff block is also accepted.)
 """
 
 
@@ -42,6 +50,7 @@ def solve_issue_zero_shot(
     token_budget: int = 8000,
     temperature: float = 0.0,
     system_prompt: str | None = None,
+    repo_dir: Path | str | None = None,
 ) -> ZeroShotResult:
     """Solve an issue in a single model turn using retrieved code context.
 
@@ -84,7 +93,7 @@ def solve_issue_zero_shot(
     response = llm.complete(messages, temperature=temperature)
     latency_ms = (time.perf_counter() - t0) * 1000.0
 
-    patch = extract_diff_patch(response.content)
+    patch, patch_err = extract_candidate_patch(response.content, repo_dir=repo_dir)
 
     return ZeroShotResult(
         success=patch is not None,
@@ -94,5 +103,5 @@ def solve_issue_zero_shot(
         cost_usd=response.cost_usd,
         latency_ms=latency_ms,
         raw_response=response.content,
-        error=None if patch else "No unified git diff patch found in model response.",
+        error=None if patch else (patch_err or "No valid edit block or unified git diff patch found in model response."),
     )
