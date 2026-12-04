@@ -45,7 +45,7 @@ class LLMProvider(Protocol):
         self,
         messages: list[ChatMessage],
         temperature: float = 0.0,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         **kwargs: Any,
     ) -> LLMResponse:
         """Execute chat completion and return response with token telemetry."""
@@ -72,7 +72,7 @@ class MockLLMProvider:
         self,
         messages: list[ChatMessage],
         temperature: float = 0.0,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         **kwargs: Any,
     ) -> LLMResponse:
         """Return canned or synthesized response without external network calls."""
@@ -123,7 +123,7 @@ class OpenAICompatibleProvider:
         self,
         messages: list[ChatMessage],
         temperature: float = 0.0,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         **kwargs: Any,
     ) -> LLMResponse:
         """Call the completions endpoint and return parsed LLMResponse."""
