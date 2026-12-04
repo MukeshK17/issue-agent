@@ -6,6 +6,7 @@ supporting offset adjustment when original line numbers drift.
 
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,138 @@ class FilePatch:
     old_path: str
     new_path: str
     hunks: list[Hunk]
+
+
+@dataclass
+class SearchReplaceEdit:
+    """A single SEARCH/REPLACE edit block targeting a repository file."""
+
+    path: str
+    search: str
+    replace: str
+
+
+EDIT_FENCE_BLOCK = re.compile(
+    r"```(?:edit|patch|python|diff)?(?:\s+([^\n`]+))?\s*\n"
+    r"(?:([^\n`]+)\n)?<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE\s*\n```",
+    re.MULTILINE,
+)
+RAW_SEARCH_REPLACE_BLOCK = re.compile(
+    r"^([^\s`<>][^\n]*?)\s*\n<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE",
+    re.MULTILINE,
+)
+
+
+def _clean_edit_path(raw_path: str) -> str:
+    cleaned = raw_path.strip().strip("`\"'")
+    if cleaned.startswith(("a/", "b/")):
+        cleaned = cleaned[2:]
+    return cleaned
+
+
+def parse_search_replace_blocks(text: str) -> list[SearchReplaceEdit]:
+    """Parse one or more SEARCH/REPLACE edit blocks from model output."""
+    edits: list[SearchReplaceEdit] = []
+    consumed_spans: list[tuple[int, int]] = []
+
+    for match in EDIT_FENCE_BLOCK.finditer(text):
+        header_path, inner_path, search_text, replace_text = match.groups()
+        raw_path = header_path or inner_path or ""
+        path = _clean_edit_path(raw_path)
+        if path:
+            edits.append(SearchReplaceEdit(path=path, search=search_text, replace=replace_text))
+            consumed_spans.append(match.span())
+
+    for match in RAW_SEARCH_REPLACE_BLOCK.finditer(text):
+        start, end = match.span()
+        if any(s <= start and end <= e for s, e in consumed_spans):
+            continue
+        raw_path, search_text, replace_text = match.groups()
+        path = _clean_edit_path(raw_path)
+        if path:
+            edits.append(SearchReplaceEdit(path=path, search=search_text, replace=replace_text))
+
+    return edits
+
+
+def search_replace_to_unified_diff(
+    repo_dir: Path,
+    edits: list[SearchReplaceEdit],
+    allow_fuzzy: bool = True,
+    fuzzy_window: int = 5,
+) -> tuple[bool, str | None, str | None]:
+    """Convert SEARCH/REPLACE edits against files in repo_dir into a unified diff."""
+    if not edits:
+        return False, None, "No SEARCH/REPLACE edit blocks provided."
+
+    grouped: dict[str, list[SearchReplaceEdit]] = {}
+    for edit in edits:
+        grouped.setdefault(edit.path, []).append(edit)
+
+    diff_chunks: list[str] = []
+    for rel_path, file_edits in grouped.items():
+        file_path = repo_dir / rel_path
+        if file_path.is_file():
+            try:
+                orig_text = file_path.read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                return False, None, f"Cannot read existing file {rel_path}: {exc}"
+            orig_lines = orig_text.splitlines()
+            from_name = f"a/{rel_path}"
+        else:
+            orig_lines = []
+            from_name = "/dev/null"
+
+        updated_lines = list(orig_lines)
+        for edit_idx, edit in enumerate(file_edits, 1):
+            search_lines = edit.search.splitlines() if edit.search != "" else []
+            replace_lines = edit.replace.splitlines() if edit.replace != "" else []
+
+            if not search_lines:
+                if not updated_lines:
+                    updated_lines = replace_lines
+                    continue
+                return (
+                    False,
+                    None,
+                    f"SEARCH block #{edit_idx} for {rel_path} is empty on a non-empty file.",
+                )
+
+            match_idx = _find_best_match_idx(
+                original=updated_lines,
+                pattern=search_lines,
+                nominal_idx=0,
+                allow_fuzzy=allow_fuzzy,
+                fuzzy_window=fuzzy_window,
+            )
+            if match_idx is None:
+                return (
+                    False,
+                    None,
+                    f"SEARCH block #{edit_idx} did not match any lines in {rel_path}.",
+                )
+            updated_lines = (
+                updated_lines[:match_idx]
+                + replace_lines
+                + updated_lines[match_idx + len(search_lines) :]
+            )
+
+        udiff = list(
+            difflib.unified_diff(
+                orig_lines,
+                updated_lines,
+                fromfile=from_name,
+                tofile=f"b/{rel_path}",
+                lineterm="",
+            )
+        )
+        if udiff:
+            diff_chunks.append("\n".join(udiff))
+
+    if not diff_chunks:
+        return False, None, "SEARCH/REPLACE edits produced no changes."
+
+    return True, "\n".join(diff_chunks) + "\n", None
 
 
 def parse_unified_diff(diff_text: str) -> list[FilePatch]:
@@ -245,7 +378,19 @@ def apply_diff(
 
     file_patches = parse_unified_diff(diff_text)
     if not file_patches:
-        return False, "Failed to parse any valid file patches from diff text."
+        edits = parse_search_replace_blocks(diff_text)
+        if edits:
+            ok, converted_diff, conv_err = search_replace_to_unified_diff(
+                repo_dir=repo_dir,
+                edits=edits,
+                allow_fuzzy=allow_fuzzy,
+                fuzzy_window=fuzzy_window,
+            )
+            if not ok or not converted_diff:
+                return False, conv_err
+            file_patches = parse_unified_diff(converted_diff)
+        if not file_patches:
+            return False, "Failed to parse any valid file patches from diff text."
 
     # Backup original state for rollback
     backups: dict[Path, str | None] = {}
