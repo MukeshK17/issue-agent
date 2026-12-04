@@ -79,9 +79,12 @@ def run_tests(
 
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "result.xml"
+        uv_flags: list[str] = ["--python", python_version]
+        if not groups and (cwd / ".venv").is_dir():
+            uv_flags.append("--no-sync")
         cmd = [
             "uv", "run",
-            "--python", python_version,
+            *uv_flags,
             *groups,
             test_command,
             *test_files,
