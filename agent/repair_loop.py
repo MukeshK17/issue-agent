@@ -88,6 +88,7 @@ def run_repair_loop(
     max_retries: int = 3,
     repo_dir: Path | str = "data/marimo",
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
+    initial_error: str | None = None,
 ) -> RepairResult:
     """Execute test-feedback repair loop up to max_retries.
 
@@ -106,7 +107,10 @@ def run_repair_loop(
     current_patch = initial_patch
 
     # Initial evaluation
-    initial_res = eval_fn(task, current_patch, repo_dir=repo_dir)
+    if not initial_patch.strip() and initial_error:
+        initial_res = EvalPatchResult(applied=False, resolved=False, apply_error=initial_error)
+    else:
+        initial_res = eval_fn(task, current_patch, repo_dir=repo_dir)
     history.append(
         RepairIteration(
             iteration=0,
@@ -144,9 +148,19 @@ def run_repair_loop(
 
         refined_diff, patch_err = extract_candidate_patch(response.content, repo_dir=repo_dir)
         if refined_diff is None or not refined_diff.strip():
-            refined_diff = current_patch  # Fallback if no valid diff was produced
             if patch_err:
                 logger.warning(f"Repair loop patch extraction error: {patch_err}")
+                eval_res = EvalPatchResult(applied=False, resolved=False, apply_error=patch_err)
+                history.append(
+                    RepairIteration(
+                        iteration=iteration,
+                        patch=current_patch,
+                        result=eval_res,
+                        feedback_prompt=feedback,
+                    )
+                )
+                continue
+            refined_diff = current_patch  # Fallback if no valid diff was produced
 
         current_patch = refined_diff
         eval_res = eval_fn(task, current_patch, repo_dir=repo_dir)

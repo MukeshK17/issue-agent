@@ -113,6 +113,7 @@ def evaluate_task_strategy(
                 max_retries=2,
                 repo_dir=repo_dir,
                 eval_fn=eval_fn,
+                initial_error=zero_res.error,
             )
             total_prompt = zero_res.prompt_tokens
             total_completion = zero_res.completion_tokens
