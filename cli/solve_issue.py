@@ -120,7 +120,7 @@ def solve_live_issue(
 
     try:
         if strategy == "zero_shot":
-            z_res = solve_issue_zero_shot(task=task, code_context=snippets, llm=provider)
+            z_res = solve_issue_zero_shot(task=task, code_context=snippets, llm=provider, repo_dir=repo_path)
             budget.record_usage(z_res.prompt_tokens, z_res.completion_tokens, z_res.cost_usd)
             patch = z_res.patch
             solve_error = z_res.error
@@ -135,7 +135,7 @@ def solve_live_issue(
             patch = r_res.patch
             solve_error = r_res.error
         else:  # repair
-            z_res = solve_issue_zero_shot(task=task, code_context=snippets, llm=provider)
+            z_res = solve_issue_zero_shot(task=task, code_context=snippets, llm=provider, repo_dir=repo_path)
             budget.record_usage(z_res.prompt_tokens, z_res.completion_tokens, z_res.cost_usd)
             initial_patch = z_res.patch or ""
             rep_res = run_repair_loop(

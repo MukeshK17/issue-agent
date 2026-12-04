@@ -72,6 +72,7 @@ def evaluate_task_strategy(
                 task=task,
                 code_context=code_context,
                 llm=llm,
+                repo_dir=repo_dir,
             )
             if not res.success or not res.patch:
                 return TaskEvalSummary(
@@ -102,6 +103,7 @@ def evaluate_task_strategy(
                 task=task,
                 code_context=code_context,
                 llm=llm,
+                repo_dir=repo_dir,
             )
             initial_patch = zero_res.patch or ""
             repair_res = run_repair_loop(
