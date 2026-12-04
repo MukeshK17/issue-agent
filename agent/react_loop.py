@@ -9,9 +9,14 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from agent.context_budget import estimate_tokens, truncate_text
+from agent.diff_applier import (
+    parse_search_replace_blocks,
+    search_replace_to_unified_diff,
+)
 from agent.llm import ChatMessage, LLMProvider
 from agent.parser import execute_tool_call, parse_tool_calls
 from agent.telemetry import SessionTelemetry
@@ -34,7 +39,15 @@ To execute tools, output one or more JSON blocks like:
 ```
 Start with `search_code` to locate relevant files/symbols before calling `read_file`. When reading large files, pass `start_line` and `end_line`. You may emit multiple ```json blocks in a single turn to inspect files efficiently.
 
-When you have diagnosed the issue and are confident in your solution, output the complete unified git diff patch inside a ```diff code block, formatted with `--- a/...` and `+++ b/...`.
+When you have diagnosed the issue and are confident in your solution, output one or more SEARCH/REPLACE edit blocks formatted like:
+```edit path/to/file.py
+<<<<<<< SEARCH
+exact existing lines from the file (copied verbatim, without line numbers)
+=======
+replacement lines
+>>>>>>> REPLACE
+```
+(Or a complete unified git diff inside a ```diff code block.)
 """
 
 DIFF_BLOCK_REGEX = re.compile(r"```(?:diff|patch)?\s*\n(--- [^\n]+\n\+\+\+ [^\n]+[\s\S]*?)\n```", re.IGNORECASE)
@@ -70,6 +83,24 @@ def extract_diff_patch(text: str) -> str | None:
         return diff_candidate
 
     return None
+
+
+def extract_candidate_patch(
+    text: str,
+    repo_dir: Path | str | None = None,
+) -> tuple[str | None, str | None]:
+    """Extract a unified diff patch from SEARCH/REPLACE edit blocks or diff blocks."""
+    edits = parse_search_replace_blocks(text)
+    if edits:
+        if repo_dir is None:
+            return None, "SEARCH/REPLACE edits require repo_dir to convert to unified diff."
+        ok, converted_diff, conv_err = search_replace_to_unified_diff(Path(repo_dir), edits)
+        if ok and converted_diff:
+            return converted_diff, None
+        return None, conv_err or "Failed to convert SEARCH/REPLACE edits."
+
+    patch = extract_diff_patch(text)
+    return patch, None
 
 
 def run_react_agent(
@@ -149,7 +180,9 @@ def run_react_agent(
         messages.append(ChatMessage(role="assistant", content=response.content))
 
         # Check if model produced a candidate patch
-        candidate_patch = extract_diff_patch(response.content)
+        candidate_patch, patch_err = extract_candidate_patch(
+            response.content, repo_dir=inspector.repo_root
+        )
         if candidate_patch:
             return AgentRunResult(
                 success=True,
@@ -158,6 +191,17 @@ def run_react_agent(
                 telemetry=telemetry,
                 conversation=messages,
             )
+        if patch_err:
+            messages.append(
+                ChatMessage(
+                    role="user",
+                    content=(
+                        f"[Patch Error]: {patch_err}\n"
+                        "Please inspect the exact lines with read_file and output a corrected SEARCH/REPLACE edit block."
+                    ),
+                )
+            )
+            continue
 
         # Parse and execute tool calls
         parse_result = parse_tool_calls(response.content)
@@ -173,7 +217,7 @@ def run_react_agent(
                 observations.append(f"[Observation for {tool_call.name}]:\n{obs}")
             obs_text = "\n\n".join(observations)
             if turn_idx == max_turns - 1:
-                obs_text += "\n\n[System Note: You have 1 turn remaining. Output your complete unified diff patch in a ```diff block now.]"
+                obs_text += "\n\n[System Note: You have 1 turn remaining. Output your final SEARCH/REPLACE edit block now.]"
             messages.append(ChatMessage(role="user", content=obs_text))
         elif parse_result.errors:
             error_feedback = "Tool parsing failed:\n" + "\n".join(f"- {e}" for e in parse_result.errors)
