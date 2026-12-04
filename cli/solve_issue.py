@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.context_budget import CodeSnippet
+from agent.diff_applier import apply_hunks_to_lines, parse_unified_diff
 from agent.eval_patch import EvalPatchResult, evaluate_patch
 from agent.git_pr import GitPRResult, submit_patch_pr
 from agent.live_issue import fetch_live_issue
@@ -179,6 +180,24 @@ def solve_live_issue(
             total_tokens=budget.total_tokens,
             error=safety.reason,
         )
+
+    if dry_run:
+        for file_patch in parse_unified_diff(patch):
+            target_rel = file_patch.new_path if file_patch.new_path != "/dev/null" else file_patch.old_path
+            target_file = repo_path / target_rel
+            if target_file.is_file() and file_patch.new_path != "/dev/null":
+                orig_lines = target_file.read_text(encoding="utf-8").splitlines()
+                applied_ok, _, apply_err = apply_hunks_to_lines(orig_lines, file_patch.hunks)
+                if not applied_ok:
+                    return LiveSolveOutcome(
+                        success=False,
+                        issue_id=issue_id,
+                        strategy=strategy,
+                        patch=patch,
+                        cost_usd=budget.cost_usd,
+                        total_tokens=budget.total_tokens,
+                        error=f"Dry-run patch check failed for {target_rel}: {apply_err}",
+                    )
 
     pr_res = submit_fn(
         repo_dir=repo_path,
