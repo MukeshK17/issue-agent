@@ -112,14 +112,56 @@ def _match_pattern_at(
     original: list[str],
     pattern: list[str],
     start_idx: int,
+    ignore_trailing_ws: bool = False,
 ) -> bool:
     """Check if pattern matches original starting at start_idx."""
     if start_idx < 0 or start_idx + len(pattern) > len(original):
         return False
     for j, p_line in enumerate(pattern):
-        if original[start_idx + j] != p_line:
+        orig_line = original[start_idx + j]
+        if ignore_trailing_ws:
+            if orig_line.rstrip() != p_line.rstrip():
+                return False
+        elif orig_line != p_line:
             return False
     return True
+
+
+def _find_best_match_idx(
+    original: list[str],
+    pattern: list[str],
+    nominal_idx: int,
+    allow_fuzzy: bool,
+    fuzzy_window: int,
+) -> int | None:
+    """Locate the best matching index for pattern, with fuzzy and full-file fallback."""
+    if _match_pattern_at(original, pattern, nominal_idx):
+        return nominal_idx
+    if not allow_fuzzy:
+        return None
+
+    for delta in range(1, fuzzy_window + 1):
+        for candidate in (nominal_idx - delta, nominal_idx + delta):
+            if _match_pattern_at(original, pattern, candidate):
+                return candidate
+
+    if pattern:
+        max_start = len(original) - len(pattern)
+        exact_matches = [
+            idx for idx in range(max(0, max_start + 1)) if _match_pattern_at(original, pattern, idx)
+        ]
+        if exact_matches:
+            return min(exact_matches, key=lambda idx: abs(idx - nominal_idx))
+
+        ws_matches = [
+            idx
+            for idx in range(max(0, max_start + 1))
+            if _match_pattern_at(original, pattern, idx, ignore_trailing_ws=True)
+        ]
+        if ws_matches:
+            return min(ws_matches, key=lambda idx: abs(idx - nominal_idx))
+
+    return None
 
 
 def apply_hunks_to_lines(
@@ -154,22 +196,13 @@ def apply_hunks_to_lines(
 
         # Base target index
         nominal_idx = (hunk.old_start - 1) + offset_shift
-        applied_idx: int | None = None
-
-        # 1. Try exact nominal position
-        if _match_pattern_at(current, expected_old_lines, nominal_idx):
-            applied_idx = nominal_idx
-        elif allow_fuzzy:
-            # 2. Search within fuzzy_window
-            for delta in range(1, fuzzy_window + 1):
-                for candidate in (nominal_idx - delta, nominal_idx + delta):
-                    if _match_pattern_at(
-                        current, expected_old_lines, candidate
-                    ):
-                        applied_idx = candidate
-                        break
-                if applied_idx is not None:
-                    break
+        applied_idx = _find_best_match_idx(
+            original=current,
+            pattern=expected_old_lines,
+            nominal_idx=nominal_idx,
+            allow_fuzzy=allow_fuzzy,
+            fuzzy_window=fuzzy_window,
+        )
 
         if applied_idx is None:
             return (
