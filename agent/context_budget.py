@@ -69,13 +69,19 @@ class CodeSnippet:
 
     @property
     def estimated_tokens(self) -> int:
-        header = f"--- File: {self.path}#L{self.start_line}-L{self.end_line} ---\n"
-        return estimate_tokens(header + self.content)
+        return estimate_tokens(self.format())
 
-    def format(self) -> str:
+    def format(self, with_line_numbers: bool = True) -> str:
+        if with_line_numbers and self.content:
+            lines = self.content.splitlines()
+            body = "\n".join(
+                f"{self.start_line + idx:>4} | {line}" for idx, line in enumerate(lines)
+            )
+        else:
+            body = self.content
         return (
             f"--- File: {self.path}#L{self.start_line}-L{self.end_line} ---\n"
-            f"{self.content}"
+            f"{body}"
         )
 
 
