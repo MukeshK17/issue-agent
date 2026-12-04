@@ -102,3 +102,21 @@ def test_solve_live_issue_repair_and_cli_main(tmp_path: Path) -> None:
     ):
         rc = main()
     assert rc == 1  # MockLLMProvider default text has no diff
+
+
+def test_solve_live_issue_dry_run_rejects_unapplicable_patch(tmp_path: Path) -> None:
+    (tmp_path / "math_utils.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    fake_task = {"id": "org/repo#13", "issue_number": 13, "issue_title": "Bug", "issue_body": "desc"}
+    bad_diff = "--- a/math_utils.py\n+++ b/math_utils.py\n@@ -1,2 +1,2 @@\n-nonexistent_line\n+new_line\n"
+    llm = MockLLMProvider(default_response=f"```diff\n{bad_diff}```")
+
+    outcome = solve_live_issue(
+        issue_spec="org/repo#13",
+        repo_dir=tmp_path,
+        strategy="zero_shot",
+        dry_run=True,
+        llm=llm,
+        fetch_fn=lambda *_a, **_kw: fake_task,
+    )
+    assert not outcome.success
+    assert "Dry-run patch check failed" in (outcome.error or "")

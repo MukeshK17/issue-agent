@@ -156,3 +156,22 @@ def test_apply_diff_empty_string(tmp_path: Path) -> None:
     success, err = apply_diff(tmp_path, "")
     assert success is True
     assert err is None
+
+
+def test_apply_diff_full_file_search_and_trailing_ws_fallback(tmp_path: Path) -> None:
+    f = tmp_path / "shifted.py"
+    prefix = "\n".join(f"# pad {i}" for i in range(25))
+    f.write_text(f"{prefix}\ndef target():   \n    return 1\n", encoding="utf-8")
+
+    # Hunk claims line 1, but target is at line 26 (> default fuzzy_window=5) with trailing spaces
+    diff = """--- a/shifted.py
++++ b/shifted.py
+@@ -1,2 +1,2 @@
+ def target():
+-    return 1
++    return 2
+"""
+    success, err = apply_diff(tmp_path, diff, allow_fuzzy=True, fuzzy_window=5)
+    assert success is True
+    assert err is None
+    assert "return 2" in f.read_text(encoding="utf-8")
