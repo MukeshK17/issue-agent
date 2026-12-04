@@ -15,16 +15,21 @@ from typing import Any
 
 from agent.eval_patch import EvalPatchResult, evaluate_patch
 from agent.llm import ChatMessage, LLMProvider
-from agent.react_loop import extract_diff_patch
+from agent.react_loop import extract_candidate_patch
 
 logger = logging.getLogger(__name__)
 
 REPAIR_SYSTEM_PROMPT = """You are an expert autonomous software engineer fixing issues in a Python repository.
-You previously generated a patch that did not pass the test suite or caused regressions.
-Your goal is to inspect the test execution error/traceback and produce an updated, complete unified git diff (patch)
-that resolves all failing tests without introducing regressions.
-
-Provide ONLY the unified git diff within a ```diff ... ``` code block."""
+You previously generated a patch that failed to apply or did not pass the test suite.
+Your goal is to inspect the feedback/traceback and produce updated SEARCH/REPLACE edit blocks formatted as:
+```edit path/to/file.py
+<<<<<<< SEARCH
+exact existing lines from the file (copied verbatim, WITHOUT line numbers)
+=======
+replacement lines
+>>>>>>> REPLACE
+```
+Provide ONLY the edit block(s) (or a complete unified diff in a ```diff block)."""
 
 
 @dataclass
@@ -71,7 +76,7 @@ def format_test_feedback(result: EvalPatchResult) -> str:
             parts.append(f"- {reg}")
 
     parts.append(
-        "\nPlease diagnose the root cause and provide a corrected, complete unified diff."
+        "\nPlease diagnose the root cause and provide corrected SEARCH/REPLACE edit block(s) (or a corrected unified diff)."
     )
     return "\n".join(parts)
 
@@ -137,9 +142,11 @@ def run_repair_loop(
         response = llm.complete(messages=messages, temperature=0.1)
         messages.append(ChatMessage(role="assistant", content=response.content))
 
-        refined_diff = extract_diff_patch(response.content)
+        refined_diff, patch_err = extract_candidate_patch(response.content, repo_dir=repo_dir)
         if refined_diff is None or not refined_diff.strip():
             refined_diff = current_patch  # Fallback if no valid diff was produced
+            if patch_err:
+                logger.warning(f"Repair loop patch extraction error: {patch_err}")
 
         current_patch = refined_diff
         eval_res = eval_fn(task, current_patch, repo_dir=repo_dir)
