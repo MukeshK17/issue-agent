@@ -23,17 +23,16 @@ You have access to read-only repository inspection tools:
 - `search_code(query, path_prefix="", is_regex=False, case_sensitive=False, max_results=50)`: Search repository for keywords or regex.
 - `list_dir(path="", max_depth=2)`: Explore directory structure.
 
-To execute a tool, output a JSON block like:
+To execute tools, output one or more JSON blocks like:
 ```json
 {
-  "tool": "read_file",
+  "tool": "search_code",
   "args": {
-    "path": "path/to/file.py",
-    "start_line": 1,
-    "end_line": 50
+    "query": "relevant_symbol"
   }
 }
 ```
+Start with `search_code` to locate relevant files/symbols before calling `read_file`. When reading large files, pass `start_line` and `end_line`. You may emit multiple ```json blocks in a single turn to inspect files efficiently.
 
 When you have diagnosed the issue and are confident in your solution, output the complete unified git diff patch inside a ```diff code block, formatted with `--- a/...` and `+++ b/...`.
 """
@@ -78,8 +77,9 @@ def run_react_agent(
     llm: LLMProvider,
     inspector: RepoInspector,
     max_turns: int = 10,
-    context_budget: int = 8000,
+    context_budget: int = 32000,
     system_prompt: str | None = None,
+    initial_context: str = "",
 ) -> AgentRunResult:
     """Execute autonomous ReAct loop to investigate and resolve a repository issue.
 
@@ -98,9 +98,15 @@ def run_react_agent(
     issue_title = task.get("issue_title", "Untitled Issue")
     issue_body = task.get("issue_body", "")
 
+    context_section = (
+        f"### INITIAL RETRIEVED CANDIDATES:\n{initial_context}\n\n"
+        if initial_context.strip()
+        else ""
+    )
     initial_prompt = (
         f"### ISSUE: {issue_title}\n\n"
         f"### DESCRIPTION:\n{issue_body}\n\n"
+        f"{context_section}"
         "Please investigate the codebase using your inspection tools and generate a unified diff patch to resolve the issue."
     )
 
@@ -115,19 +121,18 @@ def run_react_agent(
     for turn_idx in range(1, max_turns + 1):
         turns_completed = turn_idx
 
-        # Enforce context budget on conversation history
+        # Enforce context budget on conversation history while keeping recent turns intact
         total_tokens = sum(estimate_tokens(m.content) for m in messages)
-        if total_tokens > context_budget and len(messages) > 3:
-            # Compress middle turns while preserving system and first user message
+        if total_tokens > context_budget and len(messages) > 6:
             compressed_messages: list[ChatMessage] = [messages[0], messages[1]]
-            for m in messages[2:-1]:
-                if len(m.content) > 600:
+            for m in messages[2:-4]:
+                if len(m.content) > 1600:
                     compressed_messages.append(
-                        ChatMessage(role=m.role, content=truncate_text(m.content, max_tokens=150))
+                        ChatMessage(role=m.role, content=truncate_text(m.content, max_tokens=400))
                     )
                 else:
                     compressed_messages.append(m)
-            compressed_messages.append(messages[-1])
+            compressed_messages.extend(messages[-4:])
             messages = compressed_messages
 
         t0 = time.perf_counter()
@@ -160,8 +165,16 @@ def run_react_agent(
             observations: list[str] = []
             for tool_call in parse_result.tool_calls:
                 obs = execute_tool_call(tool_call, inspector)
+                if len(obs) > 12000:
+                    obs = (
+                        truncate_text(obs, max_tokens=3000)
+                        + "\n...[truncated; pass start_line and end_line to read specific sections]"
+                    )
                 observations.append(f"[Observation for {tool_call.name}]:\n{obs}")
-            messages.append(ChatMessage(role="user", content="\n\n".join(observations)))
+            obs_text = "\n\n".join(observations)
+            if turn_idx == max_turns - 1:
+                obs_text += "\n\n[System Note: You have 1 turn remaining. Output your complete unified diff patch in a ```diff block now.]"
+            messages.append(ChatMessage(role="user", content=obs_text))
         elif parse_result.errors:
             error_feedback = "Tool parsing failed:\n" + "\n".join(f"- {e}" for e in parse_result.errors)
             messages.append(

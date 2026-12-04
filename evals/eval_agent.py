@@ -61,9 +61,10 @@ def evaluate_task_strategy(
     code_context: str = "",
     repo_dir: Path | str = "data/marimo",
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
+    initial_context: str = "",
 ) -> TaskEvalSummary:
     """Evaluate a single task using the designated agent strategy."""
-    task_id = str(task.get("pr_id") or task.get("pr_number") or task.get("id") or "unknown")
+    task_id = str(task.get("pr_id") or task.get("pr_number") or task.get("pr") or task.get("id") or "unknown")
 
     try:
         if strategy == "zero_shot":
@@ -133,7 +134,8 @@ def evaluate_task_strategy(
                 task=task,
                 llm=llm,
                 inspector=inspector,
-                max_turns=6,
+                max_turns=10,
+                initial_context=initial_context,
             )
             if not react_res.patch:
                 return TaskEvalSummary(
@@ -201,9 +203,14 @@ def run_benchmark(
 
     for task in tasks:
         code_context: Any = ""
-        if retrieve_context and strategy in ("zero_shot", "repair_loop"):
+        initial_context = ""
+        if retrieve_context:
             ctx_state = retrieve_context_node({"task": task, "repo_dir": str(repo_dir)})
-            code_context = ctx_state.get("snippets", [])
+            snippets = ctx_state.get("snippets", [])
+            if strategy in ("zero_shot", "repair_loop"):
+                code_context = snippets
+            elif strategy == "react" and snippets:
+                initial_context = "\n\n".join(s.format() for s in snippets[:5])
         summary = evaluate_task_strategy(
             task=task,
             strategy=strategy,
@@ -211,6 +218,7 @@ def run_benchmark(
             code_context=code_context,
             repo_dir=repo_dir,
             eval_fn=eval_fn,
+            initial_context=initial_context,
         )
         summaries.append(summary)
 
