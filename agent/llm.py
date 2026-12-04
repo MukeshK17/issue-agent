@@ -108,7 +108,7 @@ class OpenAICompatibleProvider:
         model: str = "gpt-4o-mini",
         api_key: str | None = None,
         base_url: str = "https://api.openai.com/v1",
-        timeout: int = 60,
+        timeout: int = 180,
     ) -> None:
         self.model = model
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
