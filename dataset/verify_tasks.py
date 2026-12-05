@@ -79,9 +79,10 @@ def run_tests(
 
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "result.xml"
-        uv_flags: list[str] = ["--python", python_version]
         if not groups and (cwd / ".venv").is_dir():
-            uv_flags.append("--no-sync")
+            uv_flags: list[str] = ["--no-sync"]
+        else:
+            uv_flags = ["--python", python_version]
         cmd = [
             "uv", "run",
             *uv_flags,
@@ -207,6 +208,10 @@ def main() -> None:
     tasks_file = artifacts_dir / "tasks_candidates.json"
     out_file = artifacts_dir / "verified_tasks.json"
     logs_dir = artifacts_dir / "logs"
+    if (config_data_dir / "tasks_candidates.json").exists() and config.repository.repo != "marimo":
+        tasks_file = config_data_dir / "tasks_candidates.json"
+        out_file = Path("data") / f"{config.repository.repo}_verified_tasks.json"
+        logs_dir = Path("data") / f"{config.repository.repo}_logs"
 
     groups: list[str] = []
     for g in config.test_runner.default_groups:
