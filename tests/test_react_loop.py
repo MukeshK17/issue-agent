@@ -117,3 +117,35 @@ def test_react_agent_max_turns_exceeded(sample_sandbox: Path) -> None:
     assert result.patch is None
     assert result.turns == 3
     assert "Exceeded maximum turn budget" in str(result.error)
+
+
+def test_react_agent_search_replace_recovery_and_conversion(sample_sandbox: Path) -> None:
+    inspector = RepoInspector(sample_sandbox)
+    task = {"pr": 105, "issue_title": "Fix None", "issue_body": "Handle None"}
+
+    bad_edit = (
+        "```edit marimo/parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "def nonexistent():\n"
+        "=======\n"
+        "def fixed():\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    good_edit = (
+        "```edit marimo/parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "def parse_cell(cell_id: str):\n"
+        "=======\n"
+        "def parse_cell(cell_id: str | None):\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    llm = MockLLMProvider(responses=[bad_edit, good_edit])
+
+    result = run_react_agent(task, llm=llm, inspector=inspector, max_turns=4)
+    assert result.success is True
+    assert result.turns == 2
+    assert result.patch is not None
+    assert "--- a/marimo/parser.py" in result.patch
+    assert "+def parse_cell(cell_id: str | None):" in result.patch

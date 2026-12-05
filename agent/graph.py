@@ -15,7 +15,7 @@ from typing import Any, TypedDict
 from agent.context_budget import CodeSnippet
 from agent.eval_patch import EvalPatchResult, evaluate_patch
 from agent.llm import ChatMessage, LLMProvider
-from agent.react_loop import extract_diff_patch, run_react_agent
+from agent.react_loop import extract_candidate_patch, run_react_agent
 from agent.repair_loop import REPAIR_SYSTEM_PROMPT, format_test_feedback
 from agent.tools import RepoInspector
 from agent.zero_shot import solve_issue_zero_shot
@@ -111,7 +111,12 @@ def solve_issue_node(
         }
 
     snippets = state.get("snippets", [])
-    zero_res = solve_issue_zero_shot(task=task, code_context=snippets, llm=llm)
+    zero_res = solve_issue_zero_shot(
+        task=task,
+        code_context=snippets,
+        llm=llm,
+        repo_dir=state.get("repo_dir", "."),
+    )
     return {
         "patch": zero_res.patch,
         "error": zero_res.error,
@@ -171,7 +176,10 @@ def repair_patch_node(
         ),
     ]
     response = llm.complete(messages, temperature=0.1)
-    refined = extract_diff_patch(response.content) or current_patch
+    refined, _ = extract_candidate_patch(
+        response.content, repo_dir=state.get("repo_dir", ".")
+    )
+    refined = refined or current_patch
     return {
         "patch": refined,
         "retry_count": retry_count,

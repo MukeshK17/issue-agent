@@ -1,0 +1,21 @@
+# configs/conduit.toml
+[repository]
+owner = "ashita-ai"
+repo = "conduit"
+default_branch = "main"
+
+[paths]
+source_prefix = "conduit/"
+test_prefix = "tests/"
+data_dir = "data/conduit"
+
+[test_runner]
+command = "pytest"
+python_version = "3.13"
+default_groups = []
+optional_groups = ["dev"]
+timeout = 300
+
+[filters]
+max_files = 5
+placeholders = []

@@ -6,7 +6,9 @@ from pathlib import Path
 
 from agent.diff_applier import (
     apply_diff,
+    parse_search_replace_blocks,
     parse_unified_diff,
+    search_replace_to_unified_diff,
 )
 
 
@@ -175,3 +177,58 @@ def test_apply_diff_full_file_search_and_trailing_ws_fallback(tmp_path: Path) ->
     assert success is True
     assert err is None
     assert "return 2" in f.read_text(encoding="utf-8")
+
+
+def test_parse_and_apply_search_replace_blocks(tmp_path: Path) -> None:
+    target = tmp_path / "conduit" / "detector.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "def detect():\n    # Code keywords\n    keywords = ['python']\n    return keywords\n",
+        encoding="utf-8",
+    )
+
+    llm_output = """Here is the fix:
+```edit conduit/detector.py
+<<<<<<< SEARCH
+    # Code keywords
+    keywords = ['python']
+=======
+    # Code keywords (expanded)
+    keywords = ['python', 'rust', 'go']
+>>>>>>> REPLACE
+```
+"""
+    edits = parse_search_replace_blocks(llm_output)
+    assert len(edits) == 1
+    assert edits[0].path == "conduit/detector.py"
+
+    ok, udiff, conv_err = search_replace_to_unified_diff(tmp_path, edits)
+    assert ok is True
+    assert conv_err is None
+    assert udiff is not None
+    assert "--- a/conduit/detector.py" in udiff
+
+    applied_ok, apply_err = apply_diff(tmp_path, llm_output)
+    assert applied_ok is True
+    assert apply_err is None
+    updated = target.read_text(encoding="utf-8")
+    assert "'rust'" in updated
+    assert "# Code keywords (expanded)" in updated
+
+
+def test_search_replace_mismatch_returns_error(tmp_path: Path) -> None:
+    target = tmp_path / "mod.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+
+    bad_edit = (
+        "```edit mod.py\n"
+        "<<<<<<< SEARCH\n"
+        "nonexistent = 99\n"
+        "=======\n"
+        "x = 2\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, bad_edit)
+    assert ok is False
+    assert "did not match" in (err or "")

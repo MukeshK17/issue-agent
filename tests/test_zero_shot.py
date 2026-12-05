@@ -59,4 +59,29 @@ def test_zero_shot_failure_no_patch() -> None:
     res = solve_issue_zero_shot(task, code_context=[], llm=llm)
     assert res.success is False
     assert res.patch is None
-    assert "No unified git diff patch found" in str(res.error)
+    assert "unified git diff patch found" in str(res.error)
+
+
+def test_zero_shot_search_replace_with_repo_dir(tmp_path) -> None:
+    target = tmp_path / "calc.py"
+    target.write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+    task = {"pr": 204, "issue_title": "Fix add", "issue_body": "Subtracting instead of adding"}
+    edit_resp = (
+        "```edit calc.py\n"
+        "<<<<<<< SEARCH\n"
+        "    return a - b\n"
+        "=======\n"
+        "    return a + b\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    llm = MockLLMProvider(responses=[edit_resp])
+    res = solve_issue_zero_shot(
+        task,
+        code_context=[CodeSnippet(path="calc.py", content=target.read_text(), start_line=1, end_line=2)],
+        llm=llm,
+        repo_dir=tmp_path,
+    )
+    assert res.success is True
+    assert res.patch is not None
+    assert "+    return a + b" in res.patch
