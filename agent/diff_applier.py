@@ -55,6 +55,49 @@ RAW_SEARCH_REPLACE_BLOCK = re.compile(
 )
 
 
+LINE_NUM_PREFIX = re.compile(r"^\s*\d+\s*\|\s?(.*)$")
+
+
+def _strip_line_number_prefixes(lines: list[str]) -> list[str]:
+    """Strip accidental `  12 | ` line-number prefixes copied from snippets."""
+    non_empty = [line for line in lines if line.strip()]
+    if not non_empty:
+        return lines
+    if all(LINE_NUM_PREFIX.match(line) for line in non_empty):
+        return [
+            m.group(1) if (m := LINE_NUM_PREFIX.match(line)) is not None else line
+            for line in lines
+        ]
+    return lines
+
+
+def _find_unique_nonempty_span(
+    original: list[str],
+    pattern: list[str],
+) -> tuple[int, int] | None:
+    """Locate a unique span in original matching pattern's non-empty stripped lines."""
+    pat_nonempty = [line.strip() for line in pattern if line.strip()]
+    if len(pat_nonempty) < 2:
+        return None
+
+    nonempty_indices = [idx for idx, line in enumerate(original) if line.strip()]
+    if len(nonempty_indices) < len(pat_nonempty):
+        return None
+
+    matches: list[tuple[int, int]] = []
+    for pos in range(len(nonempty_indices) - len(pat_nonempty) + 1):
+        span_indices = nonempty_indices[pos : pos + len(pat_nonempty)]
+        if all(
+            original[orig_idx].strip() == pat_line
+            for orig_idx, pat_line in zip(span_indices, pat_nonempty, strict=True)
+        ):
+            matches.append((span_indices[0], span_indices[-1] + 1))
+
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
 def _clean_edit_path(raw_path: str) -> str:
     cleaned = raw_path.strip().strip("`\"'")
     if cleaned.startswith(("a/", "b/")):
@@ -117,8 +160,12 @@ def search_replace_to_unified_diff(
 
         updated_lines = list(orig_lines)
         for edit_idx, edit in enumerate(file_edits, 1):
-            search_lines = edit.search.splitlines() if edit.search != "" else []
-            replace_lines = edit.replace.splitlines() if edit.replace != "" else []
+            search_lines = _strip_line_number_prefixes(
+                edit.search.splitlines() if edit.search != "" else []
+            )
+            replace_lines = _strip_line_number_prefixes(
+                edit.replace.splitlines() if edit.replace != "" else []
+            )
 
             if not search_lines:
                 if not updated_lines:
@@ -137,7 +184,13 @@ def search_replace_to_unified_diff(
                 allow_fuzzy=allow_fuzzy,
                 fuzzy_window=fuzzy_window,
             )
-            if match_idx is None:
+            if match_idx is not None:
+                match_end = match_idx + len(search_lines)
+            elif allow_fuzzy and (
+                span := _find_unique_nonempty_span(updated_lines, search_lines)
+            ) is not None:
+                match_idx, match_end = span
+            else:
                 return (
                     False,
                     None,
@@ -146,7 +199,7 @@ def search_replace_to_unified_diff(
             updated_lines = (
                 updated_lines[:match_idx]
                 + replace_lines
-                + updated_lines[match_idx + len(search_lines) :]
+                + updated_lines[match_end:]
             )
 
         udiff = list(
