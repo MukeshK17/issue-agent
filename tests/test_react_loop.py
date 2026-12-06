@@ -149,3 +149,27 @@ def test_react_agent_search_replace_recovery_and_conversion(sample_sandbox: Path
     assert result.patch is not None
     assert "--- a/marimo/parser.py" in result.patch
     assert "+def parse_cell(cell_id: str | None):" in result.patch
+
+
+def test_react_agent_forces_patch_on_final_turn(sample_sandbox: Path) -> None:
+    inspector = RepoInspector(sample_sandbox)
+    task = {"pr": 106, "issue_title": "Fix None", "issue_body": "Handle None"}
+
+    tool_call = '```json\n{"tool": "read_file", "args": {"path": "marimo/parser.py", "start_line": 1, "end_line": 4}}\n```'
+    forced_edit = (
+        "```edit marimo/parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "def parse_cell(cell_id: str):\n"
+        "=======\n"
+        "def parse_cell(cell_id: str | None):\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    # Turn 1: tool call, Turn 2 (max_turns): still emits tool call -> forced patch call returns edit
+    llm = MockLLMProvider(responses=[tool_call, tool_call, forced_edit])
+
+    result = run_react_agent(task, llm=llm, inspector=inspector, max_turns=2)
+    assert result.success is True
+    assert result.turns == 2
+    assert result.patch is not None
+    assert "+def parse_cell(cell_id: str | None):" in result.patch

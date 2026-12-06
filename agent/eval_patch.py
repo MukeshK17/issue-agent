@@ -70,7 +70,7 @@ def evaluate_patch(
     # 1. Reset repo to base commit
     try:
         git("reset", "--hard", cwd=repo_path)
-        git("clean", "-fdx", cwd=repo_path)
+        git("clean", "-fdx", "-e", ".venv", cwd=repo_path)
         git("checkout", base_sha, cwd=repo_path)
     except Exception as exc:  # noqa: BLE001
         logger.error(f"Failed to reset sandboxed repo to {base_sha}: {exc}")

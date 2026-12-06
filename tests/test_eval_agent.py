@@ -160,3 +160,32 @@ def test_main_cli_provider_and_retrieve_context(tmp_path: Path) -> None:
 
     payload = json.loads(out_json.read_text(encoding="utf-8"))
     assert payload["results"][0]["task_id"] == "42"
+
+
+def test_evaluate_task_strategy_react_repair(tmp_path: Path) -> None:
+    repo_dir = tmp_path / "sandbox"
+    repo_dir.mkdir()
+    (repo_dir / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    task = {"pr": 99, "issue_title": "Bug", "issue_body": "Fix x"}
+
+    bad_edit = "```edit mod.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 0\n>>>>>>> REPLACE\n```"
+    good_edit = "```edit mod.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 2\n>>>>>>> REPLACE\n```"
+    llm = MockLLMProvider(responses=[bad_edit, good_edit])
+    eval_calls: list[str] = []
+
+    def _fake_eval(_t: dict, patch: str, repo_dir: Path | str = ".") -> EvalPatchResult:
+        eval_calls.append(patch)
+        if "+x = 2" in patch:
+            return EvalPatchResult(applied=True, resolved=True)
+        return EvalPatchResult(applied=True, resolved=False, test_error="AssertionError: expected 2")
+
+    summary = evaluate_task_strategy(
+        task=task,
+        strategy="react_repair",
+        llm=llm,
+        repo_dir=repo_dir,
+        eval_fn=_fake_eval,
+    )
+    assert summary.task_id == "99"
+    assert summary.resolved is True
+    assert len(eval_calls) == 2

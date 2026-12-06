@@ -203,6 +203,40 @@ def run_react_agent(
             )
             continue
 
+        # On the final turn, disallow further tool execution and force a patch-only response
+        if turn_idx == max_turns:
+            messages.append(
+                ChatMessage(
+                    role="user",
+                    content=(
+                        "Turn budget reached. Do NOT call any tools or output JSON blocks. "
+                        "Based on the files and context already observed, output ONLY your final "
+                        "SEARCH/REPLACE edit block(s) (or unified diff in a ```diff block) now."
+                    ),
+                )
+            )
+            t_final = time.perf_counter()
+            final_resp = llm.complete(messages)
+            telemetry.record_turn(
+                model=final_resp.model,
+                prompt_tokens=final_resp.prompt_tokens,
+                completion_tokens=final_resp.completion_tokens,
+                latency_ms=(time.perf_counter() - t_final) * 1000.0,
+            )
+            messages.append(ChatMessage(role="assistant", content=final_resp.content))
+            final_patch, _ = extract_candidate_patch(
+                final_resp.content, repo_dir=inspector.repo_root
+            )
+            if final_patch:
+                return AgentRunResult(
+                    success=True,
+                    patch=final_patch,
+                    turns=turns_completed,
+                    telemetry=telemetry,
+                    conversation=messages,
+                )
+            break
+
         # Parse and execute tool calls
         parse_result = parse_tool_calls(response.content)
         if parse_result.has_tool_calls:
@@ -217,7 +251,7 @@ def run_react_agent(
                 observations.append(f"[Observation for {tool_call.name}]:\n{obs}")
             obs_text = "\n\n".join(observations)
             if turn_idx == max_turns - 1:
-                obs_text += "\n\n[System Note: You have 1 turn remaining. Output your final SEARCH/REPLACE edit block now.]"
+                obs_text += "\n\n[System Note: You have 1 turn remaining. Stop exploring and output your final SEARCH/REPLACE edit block now.]"
             messages.append(ChatMessage(role="user", content=obs_text))
         elif parse_result.errors:
             error_feedback = "Tool parsing failed:\n" + "\n".join(f"- {e}" for e in parse_result.errors)
