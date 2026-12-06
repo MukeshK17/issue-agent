@@ -8,6 +8,7 @@ retry budget is exhausted.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,11 +53,54 @@ class RepairResult:
     history: list[RepairIteration] = field(default_factory=list)
 
 
-def format_test_feedback(result: EvalPatchResult) -> str:
+def _extract_error_file_context(
+    error_text: str | None,
+    repo_dir: Path | str,
+    max_lines: int = 120,
+) -> str:
+    """Attach a line-numbered excerpt of a referenced file when patch application fails."""
+    if not error_text:
+        return ""
+    path_match = re.search(r"([A-Za-z0-9_./-]+\.py)", error_text)
+    if not path_match:
+        return ""
+    rel_path = path_match.group(1)
+    file_path = Path(repo_dir) / rel_path
+    if not file_path.is_file():
+        return ""
+    try:
+        lines = file_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    if not lines:
+        return ""
+
+    line_match = re.search(r"at line (\d+)", error_text)
+    if line_match:
+        center = max(1, int(line_match.group(1)))
+        start = max(1, center - max_lines // 2)
+    else:
+        start = 1
+    end = min(len(lines), start + max_lines - 1)
+    numbered = "\n".join(f"{idx:>4} | {lines[idx - 1]}" for idx in range(start, end + 1))
+    return (
+        f"\nActual File Excerpt ({rel_path}#L{start}-L{end} of {len(lines)} lines):\n"
+        f"```python\n{numbered}\n```\n"
+    )
+
+
+def format_test_feedback(
+    result: EvalPatchResult,
+    repo_dir: Path | str | None = None,
+) -> str:
     """Format evaluation errors and test failures into an actionable feedback prompt."""
     parts = ["### Test Execution Feedback"]
     if result.apply_error:
         parts.append(f"Patch Application Error:\n{result.apply_error}\n")
+        if repo_dir is not None:
+            excerpt = _extract_error_file_context(result.apply_error, repo_dir=repo_dir)
+            if excerpt:
+                parts.append(excerpt)
     if result.test_error:
         parts.append(f"Test Execution Error:\n{result.test_error}\n")
 
@@ -139,7 +183,7 @@ def run_repair_loop(
     ]
 
     for iteration in range(1, max_retries + 1):
-        feedback = format_test_feedback(history[-1].result)
+        feedback = format_test_feedback(history[-1].result, repo_dir=repo_dir)
         messages.append(ChatMessage(role="user", content=feedback))
 
         logger.info(f"Repair loop iteration {iteration}/{max_retries}")
