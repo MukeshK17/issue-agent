@@ -156,7 +156,7 @@ def evaluate_task_strategy(
                 task=task,
                 llm=llm,
                 inspector=inspector,
-                max_turns=10,
+                max_turns=6,
                 initial_context=initial_context,
             )
             if not react_res.patch:
@@ -237,7 +237,7 @@ def run_benchmark(
             base_sha = task.get("base_sha")
             if has_git_sandbox and base_sha:
                 repo_git("reset", "--hard", cwd=repo_path)
-                repo_git("clean", "-fdx", cwd=repo_path)
+                repo_git("clean", "-fdx", "-e", ".venv", cwd=repo_path)
                 repo_git("checkout", str(base_sha), cwd=repo_path)
 
             code_context: Any = ""
