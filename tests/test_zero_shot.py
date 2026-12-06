@@ -1,5 +1,7 @@
 """Unit tests for agent/zero_shot.py."""
 
+from pathlib import Path
+
 from agent.context_budget import CodeSnippet
 from agent.llm import MockLLMProvider
 from agent.zero_shot import solve_issue_zero_shot
@@ -62,7 +64,7 @@ def test_zero_shot_failure_no_patch() -> None:
     assert "unified git diff patch found" in str(res.error)
 
 
-def test_zero_shot_search_replace_with_repo_dir(tmp_path) -> None:
+def test_zero_shot_search_replace_with_repo_dir(tmp_path: Path) -> None:
     target = tmp_path / "calc.py"
     target.write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
     task = {"pr": 204, "issue_title": "Fix add", "issue_body": "Subtracting instead of adding"}
