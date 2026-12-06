@@ -182,6 +182,40 @@ def evaluate_task_strategy(
                 error=eval_res.apply_error or eval_res.test_error,
             )
 
+        elif strategy == "react_repair":
+            inspector = RepoInspector(repo_root=Path(repo_dir))
+            react_res = run_react_agent(
+                task=task,
+                llm=llm,
+                inspector=inspector,
+                max_turns=6,
+                initial_context=initial_context,
+            )
+
+            def _eval_with_config(t: dict[str, Any], p: str, repo_dir: Path | str = repo_dir) -> EvalPatchResult:
+                return _run_eval_fn(eval_fn, t, p, repo_dir, config)
+
+            repair_res = run_repair_loop(
+                task=task,
+                initial_patch=react_res.patch or "",
+                llm=llm,
+                max_retries=2,
+                repo_dir=repo_dir,
+                eval_fn=_eval_with_config,
+                initial_error=react_res.error,
+            )
+            final_eval = repair_res.history[-1].result if repair_res.history else None
+            return TaskEvalSummary(
+                task_id=task_id,
+                strategy=strategy,
+                resolved=repair_res.resolved,
+                applied=final_eval.applied if final_eval else False,
+                prompt_tokens=react_res.telemetry.total_prompt_tokens,
+                completion_tokens=react_res.telemetry.total_completion_tokens,
+                cost_usd=react_res.telemetry.total_cost_usd,
+                error=final_eval.apply_error or final_eval.test_error if final_eval else None,
+            )
+
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
 
@@ -247,7 +281,7 @@ def run_benchmark(
                 snippets = ctx_state.get("snippets", [])
                 if strategy in ("zero_shot", "repair_loop"):
                     code_context = snippets
-                elif strategy == "react" and snippets:
+                elif strategy in ("react", "react_repair") and snippets:
                     initial_context = "\n\n".join(s.format() for s in snippets[:5])
             summary = evaluate_task_strategy(
                 task=task,
@@ -299,7 +333,11 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Evaluate agent benchmark on dev split.")
     parser.add_argument("--tasks", default="tasks/dev.json", help="Path to dev tasks JSON")
-    parser.add_argument("--strategy", default="zero_shot", choices=["zero_shot", "repair_loop", "react"])
+    parser.add_argument(
+        "--strategy",
+        default="zero_shot",
+        choices=["zero_shot", "repair_loop", "react", "react_repair"],
+    )
     parser.add_argument("--limit", type=int, default=None, help="Limit number of evaluated tasks")
     parser.add_argument("--repo-dir", default="data/marimo", help="Target repository directory")
     parser.add_argument("--config", default=None, help="Optional repo TOML config path")
