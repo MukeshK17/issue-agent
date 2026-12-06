@@ -232,3 +232,25 @@ def test_search_replace_mismatch_returns_error(tmp_path: Path) -> None:
     ok, err = apply_diff(tmp_path, bad_edit)
     assert ok is False
     assert "did not match" in (err or "")
+
+
+def test_search_replace_unique_indent_fallback(tmp_path: Path) -> None:
+    target = tmp_path / "indented.py"
+    target.write_text("class A:\n    def m(self):\n        x = 1\n        return x\n", encoding="utf-8")
+
+    # Indented with 4 spaces instead of 8 spaces, but unique in file
+    edit = (
+        "```edit indented.py\n"
+        "<<<<<<< SEARCH\n"
+        "    x = 1\n"
+        "    return x\n"
+        "=======\n"
+        "        x = 2\n"
+        "        return x\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is True
+    assert err is None
+    assert "x = 2" in target.read_text(encoding="utf-8")

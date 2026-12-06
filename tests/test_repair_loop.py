@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -118,3 +119,18 @@ def test_repair_loop_exhausts_retries() -> None:
     assert result.total_iterations == 2
     assert len(result.history) == 3
     assert mock_llm.complete.call_count == 2
+
+
+def test_format_test_feedback_attaches_file_excerpt(tmp_path: Path) -> None:
+    src = tmp_path / "pkg" / "mod.py"
+    src.parent.mkdir(parents=True)
+    src.write_text("line1 = 1\nline2 = 2\nline3 = 3\n", encoding="utf-8")
+
+    res = EvalPatchResult(
+        applied=False,
+        resolved=False,
+        apply_error="SEARCH block #1 did not match any lines in pkg/mod.py.",
+    )
+    feedback = format_test_feedback(res, repo_dir=tmp_path)
+    assert "Actual File Excerpt (pkg/mod.py#L1-L3 of 3 lines)" in feedback
+    assert "   2 | line2 = 2" in feedback
