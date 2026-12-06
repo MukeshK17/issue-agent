@@ -246,13 +246,17 @@ def _match_pattern_at(
     pattern: list[str],
     start_idx: int,
     ignore_trailing_ws: bool = False,
+    ignore_all_indent: bool = False,
 ) -> bool:
     """Check if pattern matches original starting at start_idx."""
     if start_idx < 0 or start_idx + len(pattern) > len(original):
         return False
     for j, p_line in enumerate(pattern):
         orig_line = original[start_idx + j]
-        if ignore_trailing_ws:
+        if ignore_all_indent:
+            if orig_line.strip() != p_line.strip():
+                return False
+        elif ignore_trailing_ws:
             if orig_line.rstrip() != p_line.rstrip():
                 return False
         elif orig_line != p_line:
@@ -293,6 +297,15 @@ def _find_best_match_idx(
         ]
         if ws_matches:
             return min(ws_matches, key=lambda idx: abs(idx - nominal_idx))
+
+        if len(pattern) >= 2:
+            strip_matches = [
+                idx
+                for idx in range(max(0, max_start + 1))
+                if _match_pattern_at(original, pattern, idx, ignore_all_indent=True)
+            ]
+            if len(strip_matches) == 1:
+                return strip_matches[0]
 
     return None
 
