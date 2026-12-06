@@ -107,6 +107,18 @@ def evaluate_patch(
             test_error="No test_files specified for task.",
         )
 
+    merge_sha = task.get("merge_commit_sha")
+    if merge_sha:
+        try:
+            git("checkout", str(merge_sha), "--", *test_files, cwd=repo_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"Failed to checkout test_files from {merge_sha}: {exc}")
+            return EvalPatchResult(
+                applied=True,
+                resolved=False,
+                test_error=f"Failed to checkout test_files from merge_commit_sha {merge_sha}: {exc}",
+            )
+
     test_results, test_err = run_tests(
         test_files=test_files,
         groups=groups,

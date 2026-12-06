@@ -148,3 +148,26 @@ def test_evaluate_patch_regression_detected(tmp_path: Path) -> None:
         assert res.applied
         assert not res.resolved
         assert res.pass_to_pass_regressions == ["tests.test_foo::test_existing"]
+
+
+def test_evaluate_patch_checks_out_test_files_from_merge_commit(tmp_path: Path) -> None:
+    repo_dir = tmp_path / "sandbox"
+    repo_dir.mkdir()
+    task = {
+        "base_sha": "abc1234",
+        "merge_commit_sha": "def5678",
+        "test_files": ["tests/test_foo.py"],
+        "fail_to_pass": ["tests.test_foo::test_new_feature"],
+    }
+
+    with (
+        patch("agent.eval_patch.git") as mock_git,
+        patch("agent.eval_patch.apply_diff", return_value=(True, None)),
+        patch("agent.eval_patch.run_tests", return_value=({"tests.test_foo::test_new_feature": "pass"}, None)),
+    ):
+        res = evaluate_patch(task, "valid diff", repo_dir=repo_dir)
+        assert res.applied
+        assert res.resolved
+        mock_git.assert_any_call(
+            "checkout", "def5678", "--", "tests/test_foo.py", cwd=repo_dir
+        )
