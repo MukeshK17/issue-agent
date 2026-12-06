@@ -7,6 +7,7 @@ token/cost estimation, and deterministic mock providers for hermetic testing.
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -109,11 +110,13 @@ class OpenAICompatibleProvider:
         api_key: str | None = None,
         base_url: str = "https://api.openai.com/v1",
         timeout: int = 180,
+        max_retries: int = 2,
     ) -> None:
         self.model = model
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.max_retries = max_retries
 
     def __repr__(self) -> str:
         # Never leak API key in repr or logs
@@ -141,14 +144,30 @@ class OpenAICompatibleProvider:
             **kwargs,
         }
 
-        resp = requests.post(
-            f"{self.base_url}/chat/completions",
-            json=payload,
-            headers=headers,
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = requests.post(
+                    f"{self.base_url}/chat/completions",
+                    json=payload,
+                    headers=headers,
+                    timeout=self.timeout,
+                )
+                if resp.status_code in {429, 500, 502, 503, 504} and attempt < self.max_retries:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                break
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                raise
+        else:
+            assert last_exc is not None
+            raise last_exc
 
         choice = data["choices"][0]
         content = choice["message"]["content"] or ""

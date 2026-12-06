@@ -56,7 +56,8 @@ class RepairResult:
 def _extract_error_file_context(
     error_text: str | None,
     repo_dir: Path | str,
-    max_lines: int = 120,
+    max_lines: int = 160,
+    full_file_limit: int = 250,
 ) -> str:
     """Attach a line-numbered excerpt of a referenced file when patch application fails."""
     if not error_text:
@@ -75,13 +76,17 @@ def _extract_error_file_context(
     if not lines:
         return ""
 
-    line_match = re.search(r"at line (\d+)", error_text)
-    if line_match:
-        center = max(1, int(line_match.group(1)))
-        start = max(1, center - max_lines // 2)
-    else:
+    if len(lines) <= full_file_limit:
         start = 1
-    end = min(len(lines), start + max_lines - 1)
+        end = len(lines)
+    else:
+        line_match = re.search(r"at line (\d+)", error_text)
+        if line_match:
+            center = max(1, int(line_match.group(1)))
+            start = max(1, center - max_lines // 2)
+        else:
+            start = 1
+        end = min(len(lines), start + max_lines - 1)
     numbered = "\n".join(f"{idx:>4} | {lines[idx - 1]}" for idx in range(start, end + 1))
     return (
         f"\nActual File Excerpt ({rel_path}#L{start}-L{end} of {len(lines)} lines):\n"
