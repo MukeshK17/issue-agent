@@ -53,11 +53,30 @@ class RepairResult:
     history: list[RepairIteration] = field(default_factory=list)
 
 
+def _find_anchor_line(lines: list[str], anchor_text: str | None) -> int | None:
+    """Find a 1-indexed line in lines matching a symbol or line from anchor_text."""
+    if not anchor_text:
+        return None
+    candidates: list[str] = []
+    for raw in anchor_text.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith(("def ", "async def ", "class ")):
+            candidates.insert(0, stripped.split("(", 1)[0].split(":", 1)[0])
+        elif len(stripped) >= 12 and not stripped.startswith(("```", "<<<", "===", ">>>", "---", "+++", "@@")):
+            candidates.append(stripped)
+    for cand in candidates[:15]:
+        for idx, line in enumerate(lines, 1):
+            if cand in line:
+                return idx
+    return None
+
+
 def _extract_error_file_context(
     error_text: str | None,
     repo_dir: Path | str,
     max_lines: int = 160,
     full_file_limit: int = 250,
+    anchor_text: str | None = None,
 ) -> str:
     """Attach a line-numbered excerpt of a referenced file when patch application fails."""
     if not error_text:
@@ -84,6 +103,8 @@ def _extract_error_file_context(
         if line_match:
             center = max(1, int(line_match.group(1)))
             start = max(1, center - max_lines // 2)
+        elif (anchor_line := _find_anchor_line(lines, anchor_text)) is not None:
+            start = max(1, anchor_line - max_lines // 2)
         else:
             start = 1
         end = min(len(lines), start + max_lines - 1)
@@ -97,13 +118,18 @@ def _extract_error_file_context(
 def format_test_feedback(
     result: EvalPatchResult,
     repo_dir: Path | str | None = None,
+    anchor_text: str | None = None,
 ) -> str:
     """Format evaluation errors and test failures into an actionable feedback prompt."""
     parts = ["### Test Execution Feedback"]
     if result.apply_error:
         parts.append(f"Patch Application Error:\n{result.apply_error}\n")
         if repo_dir is not None:
-            excerpt = _extract_error_file_context(result.apply_error, repo_dir=repo_dir)
+            excerpt = _extract_error_file_context(
+                result.apply_error,
+                repo_dir=repo_dir,
+                anchor_text=anchor_text,
+            )
             if excerpt:
                 parts.append(excerpt)
     if result.test_error:
@@ -187,12 +213,18 @@ def run_repair_loop(
         ),
     ]
 
+    last_response_text = current_patch
     for iteration in range(1, max_retries + 1):
-        feedback = format_test_feedback(history[-1].result, repo_dir=repo_dir)
+        feedback = format_test_feedback(
+            history[-1].result,
+            repo_dir=repo_dir,
+            anchor_text=last_response_text,
+        )
         messages.append(ChatMessage(role="user", content=feedback))
 
         logger.info(f"Repair loop iteration {iteration}/{max_retries}")
         response = llm.complete(messages=messages, temperature=0.1)
+        last_response_text = response.content
         messages.append(ChatMessage(role="assistant", content=response.content))
 
         refined_diff, patch_err = extract_candidate_patch(response.content, repo_dir=repo_dir)
