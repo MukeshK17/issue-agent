@@ -98,6 +98,29 @@ def _find_unique_nonempty_span(
     return None
 
 
+def _closest_match_hint(original: list[str], pattern: list[str]) -> str:
+    """Return a concise hint pointing to the closest matching line in original."""
+    pat_nonempty = [line.strip() for line in pattern if line.strip()]
+    if not pat_nonempty or not original:
+        return ""
+
+    win = min(len(original), max(len(pattern), len(pat_nonempty)))
+    best_ratio = 0.0
+    best_line = 0
+    for start in range(len(original) - win + 1):
+        window = [line.strip() for line in original[start : start + win] if line.strip()]
+        if not window:
+            continue
+        ratio = difflib.SequenceMatcher(None, pat_nonempty, window).ratio()
+        if ratio > best_ratio:
+            best_ratio = ratio
+            best_line = start + 1
+
+    if best_ratio >= 0.45 and best_line > 0:
+        return f" (closest match near line {best_line})"
+    return ""
+
+
 def _clean_edit_path(raw_path: str) -> str:
     cleaned = raw_path.strip().strip("`\"'")
     if cleaned.startswith(("a/", "b/")):
@@ -191,10 +214,11 @@ def search_replace_to_unified_diff(
             ) is not None:
                 match_idx, match_end = span
             else:
+                hint = _closest_match_hint(updated_lines, search_lines)
                 return (
                     False,
                     None,
-                    f"SEARCH block #{edit_idx} did not match any lines in {rel_path}.",
+                    f"SEARCH block #{edit_idx} did not match any lines in {rel_path}.{hint}",
                 )
             updated_lines = (
                 updated_lines[:match_idx]
