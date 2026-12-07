@@ -45,11 +45,15 @@ def check_source_syntax(
     return True, None
 
 
-def check_file_syntax(file_path: Path) -> tuple[bool, str | None]:
+def check_file_syntax(
+    file_path: Path,
+    display_name: str | None = None,
+) -> tuple[bool, str | None]:
     """Check syntax of a single Python file using ast.parse().
 
     Args:
         file_path: Path to the target file.
+        display_name: Optional relative path/label for diagnostic output.
 
     Returns:
         A tuple of (is_valid, diagnostic_message). If valid, diagnostic is None.
@@ -65,7 +69,7 @@ def check_file_syntax(file_path: Path) -> tuple[bool, str | None]:
     except UnicodeDecodeError as exc:
         return False, f"Encoding error in {file_path}: {exc}"
 
-    return check_source_syntax(content, filename=file_path.name)
+    return check_source_syntax(content, filename=display_name or file_path.name)
 
 
 def check_patch_syntax(
@@ -86,7 +90,7 @@ def check_patch_syntax(
 
     for rel_path in modified_files:
         target = repo_dir / rel_path
-        is_valid, diagnostic = check_file_syntax(target)
+        is_valid, diagnostic = check_file_syntax(target, display_name=rel_path)
         if not is_valid and diagnostic:
             diagnostics.append(diagnostic)
 
