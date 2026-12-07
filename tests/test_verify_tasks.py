@@ -81,3 +81,29 @@ def test_verify_enforces_safety_against_non_git_dir(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="is not a git clone"):
         verify(task, groups=[], repo_dir=tmp_path)
 
+
+def test_parse_junit_failures_extracts_failure_and_error(tmp_path: Path) -> None:
+    """Verify parse_junit_failures captures failure/error messages and tracebacks."""
+    from dataset.verify_tasks import parse_junit_failures
+
+    xml_path = tmp_path / "junit.xml"
+    xml_path.write_text(
+        """<testsuite tests="3">
+            <testcase classname="tests.test_a" name="test_ok" />
+            <testcase classname="tests.test_a" name="test_assert">
+                <failure message="AssertionError: expected 1">Traceback: assert 0 == 1</failure>
+            </testcase>
+            <testcase classname="" name="tests.test_b">
+                <error message="collection error">IndentationError: unexpected indent</error>
+            </testcase>
+        </testsuite>""",
+        encoding="utf-8",
+    )
+
+    failures = parse_junit_failures(xml_path)
+    assert "tests.test_a::test_assert" in failures
+    assert "AssertionError: expected 1" in failures["tests.test_a::test_assert"]
+    assert "assert 0 == 1" in failures["tests.test_a::test_assert"]
+    assert "::tests.test_b" in failures
+    assert "IndentationError: unexpected indent" in failures["::tests.test_b"]
+

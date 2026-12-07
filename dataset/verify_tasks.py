@@ -56,6 +56,32 @@ def parse_junit(path: Path | str) -> dict[str, str]:
     return results
 
 
+def parse_junit_failures(
+    path: Path | str,
+    max_failures: int = 5,
+    max_chars_per_failure: int = 1200,
+) -> dict[str, str]:
+    """Extract concise failure/error messages and tracebacks from a JUnit XML file."""
+    failures: dict[str, str] = {}
+    for tc in ET.parse(path).getroot().iter("testcase"):
+        if len(failures) >= max_failures:
+            break
+        node = tc.find("failure")
+        if node is None:
+            node = tc.find("error")
+        if node is None:
+            continue
+        tid = f'{tc.get("classname")}::{tc.get("name")}'
+        msg = (node.get("message") or "").strip()
+        body = (node.text or "").strip()
+        detail = f"{msg}\n{body}".strip() if msg and body else (body or msg)
+        if len(detail) > max_chars_per_failure:
+            detail = detail[-max_chars_per_failure:]
+        if detail:
+            failures[tid] = detail
+    return failures
+
+
 def flips(before: dict[str, str], after: dict[str, str]) -> list[str]:
     """Tests that pass after the fix but did not pass before (failed, errored,
     skipped, or missing because the file could not be collected)."""
@@ -68,6 +94,7 @@ def run_tests(
     log_path: Path | str | None = None,
     config: RepoConfig | None = None,
     cwd: Path = MARIMO,
+    failure_details_out: dict[str, str] | None = None,
 ) -> tuple[dict[str, str] | None, str | None]:
     """Return (results dict or None, error string or None)."""
     if config is None:
@@ -103,6 +130,8 @@ def run_tests(
             Path(log_path).write_text(out, encoding="utf-8")
         if not xml.exists():
             return None, "no junit output: " + (p.stderr or p.stdout)[-300:]
+        if failure_details_out is not None:
+            failure_details_out.update(parse_junit_failures(xml))
         return parse_junit(xml), None
 
 

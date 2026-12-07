@@ -134,6 +134,10 @@ def format_test_feedback(
                 parts.append(excerpt)
     if result.test_error:
         parts.append(f"Test Execution Error:\n{result.test_error}\n")
+        if repo_dir is not None:
+            excerpt = _extract_error_file_context(result.test_error, repo_dir=repo_dir)
+            if excerpt:
+                parts.append(excerpt)
 
     if result.test_results:
         unresolved = [
@@ -144,6 +148,11 @@ def format_test_feedback(
         if unresolved:
             parts.append("Failing / Unresolved Tests:")
             parts.extend(unresolved)
+
+    if result.failure_details:
+        parts.append("\nPytest Failure Tracebacks:")
+        for test_id, detail in list(result.failure_details.items())[:5]:
+            parts.append(f"--- {test_id} ---\n{detail}")
 
     if result.pass_to_pass_regressions:
         parts.append("Regressions on Existing Tests (Must Not Break):")

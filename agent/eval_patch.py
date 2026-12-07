@@ -30,6 +30,7 @@ class EvalPatchResult:
     fail_to_pass_resolved: list[str] | None = None
     pass_to_pass_regressions: list[str] | None = None
     test_results: dict[str, str] | None = None
+    failure_details: dict[str, str] | None = None
 
 
 def evaluate_patch(
@@ -135,11 +136,13 @@ def evaluate_patch(
                 test_error=f"Failed to checkout test_files from merge_commit_sha {merge_sha}: {exc}",
             )
 
+    failure_details: dict[str, str] = {}
     test_results, test_err = run_tests(
         test_files=test_files,
         groups=groups,
         config=config or load_config(),
         cwd=repo_path,
+        failure_details_out=failure_details,
     )
 
     if test_results is None:
@@ -178,4 +181,5 @@ def evaluate_patch(
         fail_to_pass_resolved=resolved_tests,
         pass_to_pass_regressions=regressions,
         test_results=test_results,
+        failure_details=failure_details or None,
     )
