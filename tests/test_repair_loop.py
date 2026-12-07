@@ -154,3 +154,18 @@ def test_format_test_feedback_centers_on_anchor_symbol_for_large_files(tmp_path:
     assert "def target_handler(x):" in feedback
     assert "#L200-L300 of 300 lines" in feedback
     assert "do not use raw unified diff" in feedback
+
+
+def test_format_test_feedback_includes_pytest_tracebacks() -> None:
+    res = EvalPatchResult(
+        applied=True,
+        resolved=False,
+        test_results={"tests.test_router::test_ctx": "fail"},
+        failure_details={
+            "tests.test_router::test_ctx": "AssertionError: _load_initial_state called twice"
+        },
+    )
+    feedback = format_test_feedback(res)
+    assert "Pytest Failure Tracebacks:" in feedback
+    assert "--- tests.test_router::test_ctx ---" in feedback
+    assert "_load_initial_state called twice" in feedback
