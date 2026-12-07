@@ -254,3 +254,28 @@ def test_search_replace_unique_indent_fallback(tmp_path: Path) -> None:
     assert ok is True
     assert err is None
     assert "x = 2" in target.read_text(encoding="utf-8")
+
+
+def test_search_replace_strips_line_prefixes_and_handles_blank_lines(tmp_path: Path) -> None:
+    target = tmp_path / "router.py"
+    target.write_text("def route():\n    a = 1\n\n    b = 2\n    return a + b\n", encoding="utf-8")
+
+    # Copied with `  2 | ` line-number prefixes AND omitted blank line
+    edit = (
+        "```edit router.py\n"
+        "<<<<<<< SEARCH\n"
+        "   2 |     a = 1\n"
+        "   4 |     b = 2\n"
+        "=======\n"
+        "   2 |     a = 10\n"
+        "   4 |     b = 20\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is True
+    assert err is None
+    updated = target.read_text(encoding="utf-8")
+    assert "a = 10" in updated
+    assert "b = 20" in updated
+    assert "   2 |" not in updated

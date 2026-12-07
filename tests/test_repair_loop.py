@@ -134,3 +134,22 @@ def test_format_test_feedback_attaches_file_excerpt(tmp_path: Path) -> None:
     feedback = format_test_feedback(res, repo_dir=tmp_path)
     assert "Actual File Excerpt (pkg/mod.py#L1-L3 of 3 lines)" in feedback
     assert "   2 | line2 = 2" in feedback
+
+
+def test_format_test_feedback_centers_on_anchor_symbol_for_large_files(tmp_path: Path) -> None:
+    src = tmp_path / "pkg" / "large.py"
+    src.parent.mkdir(parents=True)
+    lines = [f"pad_{i} = {i}" for i in range(1, 301)]
+    lines[279] = "def target_handler(x):"
+    lines[280] = "    return x + 1"
+    src.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    res = EvalPatchResult(
+        applied=False,
+        resolved=False,
+        apply_error="SEARCH block #1 did not match any lines in pkg/large.py.",
+    )
+    anchor = "```edit pkg/large.py\n<<<<<<< SEARCH\ndef target_handler(x):\n    return x\n=======\n"
+    feedback = format_test_feedback(res, repo_dir=tmp_path, anchor_text=anchor)
+    assert "def target_handler(x):" in feedback
+    assert "#L200-L300 of 300 lines" in feedback
