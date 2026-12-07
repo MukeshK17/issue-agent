@@ -279,3 +279,27 @@ def test_search_replace_strips_line_prefixes_and_handles_blank_lines(tmp_path: P
     assert "a = 10" in updated
     assert "b = 20" in updated
     assert "   2 |" not in updated
+
+
+def test_search_replace_mismatch_reports_closest_line_hint(tmp_path: Path) -> None:
+    target = tmp_path / "signals.py"
+    lines = [f"pad_{i} = {i}" for i in range(1, 50)]
+    lines[39] = "def collect_signals(items):"
+    lines[40] = "    return [x for x in items]"
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    edit = (
+        "```edit signals.py\n"
+        "<<<<<<< SEARCH\n"
+        "def collect_signals(items):\n"
+        "    return [x + 999 for x in items]\n"
+        "=======\n"
+        "def collect_signals(items):\n"
+        "    return []\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is False
+    assert err is not None
+    assert "closest match near line" in err
