@@ -153,3 +153,4 @@ def test_format_test_feedback_centers_on_anchor_symbol_for_large_files(tmp_path:
     feedback = format_test_feedback(res, repo_dir=tmp_path, anchor_text=anchor)
     assert "def target_handler(x):" in feedback
     assert "#L200-L300 of 300 lines" in feedback
+    assert "do not use raw unified diff" in feedback

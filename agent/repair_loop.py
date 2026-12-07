@@ -151,7 +151,8 @@ def format_test_feedback(
             parts.append(f"- {reg}")
 
     parts.append(
-        "\nPlease diagnose the root cause and provide corrected SEARCH/REPLACE edit block(s) (or a corrected unified diff)."
+        "\nPlease diagnose the root cause and provide corrected SEARCH/REPLACE edit block(s) "
+        "using exact lines from the file (do not use raw unified diff @@ hunks)."
     )
     return "\n".join(parts)
 
