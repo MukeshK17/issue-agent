@@ -171,3 +171,37 @@ def test_evaluate_patch_checks_out_test_files_from_merge_commit(tmp_path: Path) 
         mock_git.assert_any_call(
             "checkout", "def5678", "--", "tests/test_foo.py", cwd=repo_dir
         )
+
+
+def test_evaluate_patch_rejects_syntax_error_before_running_tests(tmp_path: Path) -> None:
+    repo_dir = tmp_path / "sandbox"
+    pkg = repo_dir / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "routes.py").write_text("def outer():\n@decorator\n    pass\n", encoding="utf-8")
+
+    patch_diff = (
+        "--- a/pkg/routes.py\n"
+        "+++ b/pkg/routes.py\n"
+        "@@ -1,3 +1,3 @@\n"
+        " def outer():\n"
+        "-    pass\n"
+        "+@decorator\n"
+        "     pass\n"
+    )
+    task = {
+        "base_sha": "abc1234",
+        "test_files": ["tests/test_foo.py"],
+        "fail_to_pass": ["tests.test_foo::test_bug"],
+    }
+
+    with (
+        patch("agent.eval_patch.git"),
+        patch("agent.eval_patch.apply_diff", return_value=(True, None)),
+        patch("agent.eval_patch.run_tests") as mock_run_tests,
+    ):
+        res = evaluate_patch(task, patch_diff, repo_dir=repo_dir)
+        assert res.applied
+        assert not res.resolved
+        assert "pkg/routes.py" in (res.test_error or "")
+        assert "IndentationError" in (res.test_error or "") or "SyntaxError" in (res.test_error or "")
+        mock_run_tests.assert_not_called()

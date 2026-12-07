@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agent.diff_applier import apply_diff
+from agent.diff_applier import apply_diff, parse_unified_diff
+from agent.syntax_guard import check_patch_syntax
 from dataset.config import RepoConfig, load_config
 from dataset.verify_tasks import git, run_tests
 
@@ -96,6 +97,21 @@ def evaluate_patch(
             resolved=False,
             apply_error=err or "Diff application failed.",
         )
+
+    # 3b. Validate Python AST syntax of modified files before running pytest
+    modified_files = [
+        fp.new_path
+        for fp in parse_unified_diff(patch_diff)
+        if fp.new_path and fp.new_path != "/dev/null"
+    ]
+    if modified_files:
+        syntax_ok, syntax_err = check_patch_syntax(repo_path, modified_files)
+        if not syntax_ok:
+            return EvalPatchResult(
+                applied=True,
+                resolved=False,
+                test_error=syntax_err or "Syntax validation failed.",
+            )
 
     # 4. Run verification tests
     test_files = task.get("test_files", [])
