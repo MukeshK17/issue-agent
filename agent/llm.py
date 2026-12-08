@@ -193,6 +193,7 @@ class OllamaProvider(OpenAICompatibleProvider):
         model: str = "qwen2.5-coder:7b",
         base_url: str | None = None,
         timeout: int = 300,
+        max_retries: int = 2,
     ) -> None:
         resolved_url = base_url or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
         super().__init__(
@@ -200,6 +201,7 @@ class OllamaProvider(OpenAICompatibleProvider):
             api_key="ollama",
             base_url=resolved_url,
             timeout=timeout,
+            max_retries=max_retries,
         )
 
 
@@ -208,17 +210,26 @@ def create_llm_provider(
     model: str | None = None,
     base_url: str | None = None,
     api_key: str | None = None,
+    timeout: int | None = None,
+    max_retries: int | None = None,
 ) -> LLMProvider:
     """Factory creating an LLMProvider from CLI/config provider name."""
     name = provider.strip().lower()
     if name == "mock":
         return MockLLMProvider(model=model or "mock-model")
     if name == "ollama":
-        return OllamaProvider(model=model or "qwen2.5-coder:7b", base_url=base_url)
+        return OllamaProvider(
+            model=model or "qwen2.5-coder:7b",
+            base_url=base_url,
+            timeout=timeout if timeout is not None else 300,
+            max_retries=max_retries if max_retries is not None else 2,
+        )
     if name == "openai":
         return OpenAICompatibleProvider(
             model=model or "gpt-4o-mini",
             api_key=api_key,
             base_url=base_url or "https://api.openai.com/v1",
+            timeout=timeout if timeout is not None else 180,
+            max_retries=max_retries if max_retries is not None else 2,
         )
     raise ValueError(f"Unsupported LLM provider '{provider}'. Expected mock, ollama, or openai.")
