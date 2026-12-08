@@ -241,7 +241,19 @@ def _is_transient_error(summary: TaskEvalSummary) -> bool:
     if summary.resolved or not summary.error:
         return False
     err = summary.error.lower()
-    return any(tok in err for tok in ("timed out", "timeout", "connection", "502", "503", "504", "429"))
+    return any(
+        tok in err
+        for tok in (
+            "read timed out",
+            "connect timeout",
+            "connection",
+            "429",
+            "too many requests",
+            "502",
+            "503",
+            "504",
+        )
+    )
 
 
 def _build_report(strategy: str, summaries: list[TaskEvalSummary]) -> BenchmarkReport:
