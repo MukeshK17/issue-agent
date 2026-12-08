@@ -189,3 +189,87 @@ def test_evaluate_task_strategy_react_repair(tmp_path: Path) -> None:
     assert summary.task_id == "99"
     assert summary.resolved is True
     assert len(eval_calls) == 2
+
+
+def test_run_benchmark_resume_and_retry_errors(tmp_path: Path) -> None:
+    tasks_file = tmp_path / "dev.json"
+    tasks_file.write_text(
+        json.dumps([{"pr": 1}, {"pr": 2}, {"pr": 3}]),
+        encoding="utf-8",
+    )
+    out_file = tmp_path / "out.json"
+    out_file.write_text(
+        json.dumps(
+            {
+                "strategy": "zero_shot",
+                "total_tasks": 3,
+                "resolved_tasks": 1,
+                "resolve_rate": 0.3333,
+                "avg_prompt_tokens": 10.0,
+                "avg_completion_tokens": 5.0,
+                "avg_cost_usd": 0.0,
+                "results": [
+                    {
+                        "task_id": "1",
+                        "strategy": "zero_shot",
+                        "resolved": True,
+                        "applied": True,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "cost_usd": 0.0,
+                        "error": None,
+                    },
+                    {
+                        "task_id": "2",
+                        "strategy": "zero_shot",
+                        "resolved": False,
+                        "applied": False,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 0,
+                        "cost_usd": 0.0,
+                        "error": "Read timed out. (read timeout=180)",
+                    },
+                    {
+                        "task_id": "3",
+                        "strategy": "zero_shot",
+                        "resolved": False,
+                        "applied": False,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "cost_usd": 0.0,
+                        "error": "SEARCH block #1 did not match",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    seen: list[str] = []
+
+    def _fake_eval(task: dict, *_args: object, **_kwargs: object) -> EvalPatchResult:
+        seen.append(str(task["pr"]))
+        return EvalPatchResult(applied=True, resolved=True)
+
+    llm = MockLLMProvider(responses=["```diff\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n```"])
+    report = run_benchmark(
+        tasks_path=tasks_file,
+        strategy="zero_shot",
+        llm=llm,
+        output_path=out_file,
+        eval_fn=_fake_eval,
+        repo_dir=tmp_path,
+        retry_errors=True,
+    )
+    assert seen == ["2"]
+    assert report.total_tasks == 3
+    assert report.resolved_tasks == 2
+
+
+def test_create_llm_provider_timeout_and_retries_override() -> None:
+    from agent.llm import OpenAICompatibleProvider, create_llm_provider
+
+    p = create_llm_provider("openai", model="m", timeout=45, max_retries=1)
+    assert isinstance(p, OpenAICompatibleProvider)
+    assert p.timeout == 45
+    assert p.max_retries == 1

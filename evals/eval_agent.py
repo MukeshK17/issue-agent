@@ -233,6 +233,57 @@ def evaluate_task_strategy(
         )
 
 
+def _task_id(task: dict[str, Any]) -> str:
+    return str(task.get("pr_id") or task.get("pr_number") or task.get("pr") or task.get("id") or "unknown")
+
+
+def _is_transient_error(summary: TaskEvalSummary) -> bool:
+    if summary.resolved or not summary.error:
+        return False
+    err = summary.error.lower()
+    return any(tok in err for tok in ("timed out", "timeout", "connection", "502", "503", "504", "429"))
+
+
+def _build_report(strategy: str, summaries: list[TaskEvalSummary]) -> BenchmarkReport:
+    total = len(summaries)
+    resolved_count = sum(1 for s in summaries if s.resolved)
+    resolve_rate = (resolved_count / total) if total > 0 else 0.0
+    avg_prompt = (sum(s.prompt_tokens for s in summaries) / total) if total > 0 else 0.0
+    avg_comp = (sum(s.completion_tokens for s in summaries) / total) if total > 0 else 0.0
+    avg_cost = (sum(s.cost_usd for s in summaries) / total) if total > 0 else 0.0
+
+    return BenchmarkReport(
+        strategy=strategy,
+        total_tasks=total,
+        resolved_tasks=resolved_count,
+        resolve_rate=round(resolve_rate, 4),
+        avg_prompt_tokens=round(avg_prompt, 2),
+        avg_completion_tokens=round(avg_comp, 2),
+        avg_cost_usd=round(avg_cost, 6),
+        results=summaries,
+    )
+
+
+def _write_report(out: Path, report: BenchmarkReport) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(asdict(report), indent=2), encoding="utf-8")
+
+
+def _load_existing_summaries(out: Path) -> dict[str, TaskEvalSummary]:
+    if not out.is_file():
+        return {}
+    try:
+        data = json.loads(out.read_text(encoding="utf-8"))
+        existing: dict[str, TaskEvalSummary] = {}
+        for item in data.get("results", []):
+            summary = TaskEvalSummary(**item)
+            existing[summary.task_id] = summary
+        return existing
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning(f"Could not load existing checkpoint {out}: {exc}")
+        return {}
+
+
 def run_benchmark(
     tasks_path: Path | str = "tasks/dev.json",
     strategy: str = "zero_shot",
@@ -243,6 +294,8 @@ def run_benchmark(
     repo_dir: Path | str = "data/marimo",
     retrieve_context: bool = False,
     config: RepoConfig | None = None,
+    resume: bool = False,
+    retry_errors: bool = False,
 ) -> BenchmarkReport:
     """Run agent evaluation benchmark across dev tasks and save results."""
     path = Path(tasks_path)
@@ -256,7 +309,9 @@ def run_benchmark(
         tasks = tasks[:limit]
 
     provider = llm or MockLLMProvider()
-    summaries: list[TaskEvalSummary] = []
+    out = Path(output_path)
+    existing_by_id = _load_existing_summaries(out) if (resume or retry_errors) else {}
+    summaries_by_id: dict[str, TaskEvalSummary] = dict(existing_by_id)
 
     repo_path = Path(repo_dir)
     has_git_sandbox = (repo_path / ".git").is_dir()
@@ -266,8 +321,21 @@ def run_benchmark(
         if branch_proc.returncode == 0:
             orig_branch = branch_proc.stdout.strip()
 
+    def _ordered_summaries() -> list[TaskEvalSummary]:
+        ordered: list[TaskEvalSummary] = []
+        for t in tasks:
+            tid = _task_id(t)
+            if tid in summaries_by_id:
+                ordered.append(summaries_by_id[tid])
+        return ordered
+
     try:
         for task in tasks:
+            tid = _task_id(task)
+            prev = existing_by_id.get(tid)
+            if prev is not None and not (retry_errors and _is_transient_error(prev)):
+                continue
+
             base_sha = task.get("base_sha")
             if has_git_sandbox and base_sha:
                 repo_git("reset", "--hard", cwd=repo_path)
@@ -293,33 +361,15 @@ def run_benchmark(
                 initial_context=initial_context,
                 config=config,
             )
-            summaries.append(summary)
+            summaries_by_id[tid] = summary
+            _write_report(out, _build_report(strategy, _ordered_summaries()))
     finally:
         if has_git_sandbox and orig_branch and orig_branch != "HEAD":
             repo_git("reset", "--hard", cwd=repo_path)
             repo_git("checkout", orig_branch, cwd=repo_path)
 
-    total = len(summaries)
-    resolved_count = sum(1 for s in summaries if s.resolved)
-    resolve_rate = (resolved_count / total) if total > 0 else 0.0
-    avg_prompt = (sum(s.prompt_tokens for s in summaries) / total) if total > 0 else 0.0
-    avg_comp = (sum(s.completion_tokens for s in summaries) / total) if total > 0 else 0.0
-    avg_cost = (sum(s.cost_usd for s in summaries) / total) if total > 0 else 0.0
-
-    report = BenchmarkReport(
-        strategy=strategy,
-        total_tasks=total,
-        resolved_tasks=resolved_count,
-        resolve_rate=round(resolve_rate, 4),
-        avg_prompt_tokens=round(avg_prompt, 2),
-        avg_completion_tokens=round(avg_comp, 2),
-        avg_cost_usd=round(avg_cost, 6),
-        results=summaries,
-    )
-
-    out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(asdict(report), indent=2), encoding="utf-8")
+    report = _build_report(strategy, _ordered_summaries())
+    _write_report(out, report)
     return report
 
 
@@ -349,6 +399,28 @@ def main() -> None:
         action="store_true",
         help="Retrieve BM25 code snippets from --repo-dir for zero_shot and repair_loop",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from existing --out JSON by skipping already-evaluated tasks",
+    )
+    parser.add_argument(
+        "--retry-errors",
+        action="store_true",
+        help="Retry tasks in --out JSON that failed with transient/timeout errors",
+    )
+    parser.add_argument(
+        "--llm-timeout",
+        type=int,
+        default=None,
+        help="Optional per-request LLM HTTP timeout in seconds",
+    )
+    parser.add_argument(
+        "--llm-max-retries",
+        type=int,
+        default=None,
+        help="Optional per-request LLM retry count",
+    )
     parser.add_argument("--out", default="data/eval_agent_results.json", help="Output path")
     args = parser.parse_args()
 
@@ -356,6 +428,8 @@ def main() -> None:
         provider=args.provider,
         model=args.model,
         base_url=args.base_url,
+        timeout=args.llm_timeout,
+        max_retries=args.llm_max_retries,
     )
     cfg = load_config(args.config) if args.config else None
     report = run_benchmark(
@@ -367,6 +441,8 @@ def main() -> None:
         repo_dir=args.repo_dir,
         retrieve_context=args.retrieve_context,
         config=cfg,
+        resume=args.resume,
+        retry_errors=args.retry_errors,
     )
     print(f"Benchmark completed: {report.resolved_tasks}/{report.total_tasks} resolved ({report.resolve_rate:.1%})")
 
