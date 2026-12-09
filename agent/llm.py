@@ -6,6 +6,7 @@ token/cost estimation, and deterministic mock providers for hermetic testing.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Callable
@@ -111,16 +112,63 @@ class OpenAICompatibleProvider:
         base_url: str = "https://api.openai.com/v1",
         timeout: int = 180,
         max_retries: int = 2,
+        stream: bool | None = None,
+        min_interval_s: float | None = None,
     ) -> None:
         self.model = model
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
+        self.stream = (
+            stream
+            if stream is not None
+            else os.environ.get("OPENAI_STREAM", "").strip().lower() in {"1", "true", "yes"}
+        )
+        self.min_interval_s = (
+            min_interval_s
+            if min_interval_s is not None
+            else float(os.environ.get("OPENAI_MIN_INTERVAL_S", "0") or 0.0)
+        )
+        self._last_request_ts: float = 0.0
 
     def __repr__(self) -> str:
         # Never leak API key in repr or logs
         return f"OpenAICompatibleProvider(model='{self.model}', base_url='{self.base_url}')"
+
+    def _pace_request(self) -> None:
+        if self.min_interval_s <= 0 or self._last_request_ts <= 0:
+            return
+        elapsed = time.monotonic() - self._last_request_ts
+        if elapsed < self.min_interval_s:
+            time.sleep(self.min_interval_s - elapsed)
+
+    @staticmethod
+    def _parse_sse_response(resp: Any) -> tuple[str, dict[str, Any]]:
+        content_parts: list[str] = []
+        usage: dict[str, Any] = {}
+        for raw_line in resp.iter_lines(decode_unicode=True):
+            if not raw_line:
+                continue
+            line = raw_line.strip()
+            if not line.startswith("data:"):
+                continue
+            payload_str = line[5:].strip()
+            if payload_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(payload_str)
+            except ValueError:
+                continue
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            choices = chunk.get("choices") or []
+            if choices:
+                delta = choices[0].get("delta") or {}
+                piece = delta.get("content")
+                if piece:
+                    content_parts.append(piece)
+        return "".join(content_parts), usage
 
     def complete(
         self,
@@ -136,23 +184,34 @@ class OpenAICompatibleProvider:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self._api_key}",
         }
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [m.to_dict() for m in messages],
             "temperature": temperature,
             "max_tokens": max_tokens,
             **kwargs,
         }
+        if self.stream:
+            payload["stream"] = True
 
         last_exc: Exception | None = None
+        content = ""
+        usage: dict[str, Any] = {}
         for attempt in range(self.max_retries + 1):
             try:
+                self._pace_request()
+                post_kwargs: dict[str, Any] = {
+                    "json": payload,
+                    "headers": headers,
+                    "timeout": self.timeout,
+                }
+                if self.stream:
+                    post_kwargs["stream"] = True
                 resp = requests.post(
                     f"{self.base_url}/chat/completions",
-                    json=payload,
-                    headers=headers,
-                    timeout=self.timeout,
+                    **post_kwargs,
                 )
+                self._last_request_ts = time.monotonic()
                 if resp.status_code in {429, 500, 502, 503, 504} and attempt < self.max_retries:
                     delay = float(min(30, 2 * (attempt + 1)))
                     if resp.status_code == 429:
@@ -167,9 +226,16 @@ class OpenAICompatibleProvider:
                     time.sleep(delay)
                     continue
                 resp.raise_for_status()
-                data = resp.json()
+                if self.stream:
+                    content, usage = self._parse_sse_response(resp)
+                else:
+                    data = resp.json()
+                    choice = data["choices"][0]
+                    content = choice.get("message", {}).get("content") or ""
+                    usage = data.get("usage", {})
                 break
             except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                self._last_request_ts = time.monotonic()
                 last_exc = exc
                 if attempt < self.max_retries:
                     time.sleep(2 * (attempt + 1))
@@ -179,9 +245,6 @@ class OpenAICompatibleProvider:
             assert last_exc is not None
             raise last_exc
 
-        choice = data["choices"][0]
-        content = choice.get("message", {}).get("content") or ""
-        usage = data.get("usage", {})
         p_tokens = usage.get("prompt_tokens", 0)
         c_tokens = usage.get("completion_tokens", 0)
         cost = calculate_cost(self.model, p_tokens, c_tokens)
