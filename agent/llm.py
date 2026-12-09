@@ -154,7 +154,17 @@ class OpenAICompatibleProvider:
                     timeout=self.timeout,
                 )
                 if resp.status_code in {429, 500, 502, 503, 504} and attempt < self.max_retries:
-                    time.sleep(2 * (attempt + 1))
+                    delay = float(min(30, 2 * (attempt + 1)))
+                    if resp.status_code == 429:
+                        retry_after = resp.headers.get("Retry-After")
+                        if retry_after is not None:
+                            try:
+                                delay = min(60.0, max(1.0, float(retry_after)))
+                            except ValueError:
+                                delay = float(min(60, 10 * (2**attempt)))
+                        else:
+                            delay = float(min(60, 10 * (2**attempt)))
+                    time.sleep(delay)
                     continue
                 resp.raise_for_status()
                 data = resp.json()
