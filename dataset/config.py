@@ -58,6 +58,7 @@ class TestRunnerSettings:
     default_groups: list[str] = field(default_factory=lambda: ["test"])
     optional_groups: list[str] = field(default_factory=lambda: ["test-optional"])
     timeout: int = 900
+    sync_deps: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.command, str) or not self.command.strip():
