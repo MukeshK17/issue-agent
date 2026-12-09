@@ -180,7 +180,7 @@ class OpenAICompatibleProvider:
             raise last_exc
 
         choice = data["choices"][0]
-        content = choice["message"]["content"] or ""
+        content = choice.get("message", {}).get("content") or ""
         usage = data.get("usage", {})
         p_tokens = usage.get("prompt_tokens", 0)
         c_tokens = usage.get("completion_tokens", 0)
