@@ -300,3 +300,22 @@ def test_openai_provider_429_respects_retry_after() -> None:
 
     assert out.content == "ok"
     mock_sleep.assert_called_once_with(12.0)
+
+
+def test_openai_provider_handles_missing_content_key() -> None:
+    from unittest.mock import MagicMock
+
+    from agent.llm import ChatMessage, OpenAICompatibleProvider
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {
+        "choices": [{"message": {}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 0},
+    }
+
+    p = OpenAICompatibleProvider(model="m", api_key="k", max_retries=0)
+    with patch("requests.post", return_value=ok_resp):
+        out = p.complete([ChatMessage(role="user", content="hi")])
+
+    assert out.content == ""
