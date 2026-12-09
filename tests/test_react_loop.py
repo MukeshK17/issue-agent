@@ -173,3 +173,26 @@ def test_react_agent_forces_patch_on_final_turn(sample_sandbox: Path) -> None:
     assert result.turns == 2
     assert result.patch is not None
     assert "+def parse_cell(cell_id: str | None):" in result.patch
+
+
+def test_react_agent_propagates_final_turn_patch_error(sample_sandbox: Path) -> None:
+    inspector = RepoInspector(sample_sandbox)
+    task = {"pr": 107, "issue_title": "Fix None", "issue_body": "Handle None"}
+
+    tool_call = '```json\n{"tool": "read_file", "args": {"path": "marimo/parser.py", "start_line": 1, "end_line": 4}}\n```'
+    bad_final_edit = (
+        "```edit marimo/parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "nonexistent_line_xyz = 1\n"
+        "=======\n"
+        "nonexistent_line_xyz = 2\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    llm = MockLLMProvider(responses=[tool_call, bad_final_edit])
+
+    result = run_react_agent(task, llm=llm, inspector=inspector, max_turns=1)
+    assert result.success is False
+    assert result.patch is None
+    assert result.error is not None
+    assert "SEARCH block #1 did not match any lines in marimo/parser.py" in result.error

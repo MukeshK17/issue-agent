@@ -48,6 +48,7 @@ replacement lines
 >>>>>>> REPLACE
 ```
 Do not use raw unified diff (`@@`) hunks; always use SEARCH/REPLACE blocks with exact lines copied from `read_file`.
+Edit ONLY source/implementation files; do NOT edit test files (`tests/...`) because evaluation runs against the benchmark test suite.
 """
 
 DIFF_BLOCK_REGEX = re.compile(r"```(?:diff|patch)?\s*\n(--- [^\n]+\n\+\+\+ [^\n]+[\s\S]*?)\n```", re.IGNORECASE)
@@ -148,22 +149,23 @@ def run_react_agent(
 
     telemetry = SessionTelemetry(session_id=f"react-task-{task.get('pr', 'unknown')}")
     turns_completed = 0
+    final_patch_err: str | None = None
 
     for turn_idx in range(1, max_turns + 1):
         turns_completed = turn_idx
 
         # Enforce context budget on conversation history while keeping recent turns intact
         total_tokens = sum(estimate_tokens(m.content) for m in messages)
-        if total_tokens > context_budget and len(messages) > 6:
+        if total_tokens > context_budget and len(messages) > 8:
             compressed_messages: list[ChatMessage] = [messages[0], messages[1]]
-            for m in messages[2:-4]:
-                if len(m.content) > 1600:
+            for m in messages[2:-6]:
+                if len(m.content) > 4800:
                     compressed_messages.append(
-                        ChatMessage(role=m.role, content=truncate_text(m.content, max_tokens=400))
+                        ChatMessage(role=m.role, content=truncate_text(m.content, max_tokens=1200))
                     )
                 else:
                     compressed_messages.append(m)
-            compressed_messages.extend(messages[-4:])
+            compressed_messages.extend(messages[-6:])
             messages = compressed_messages
 
         t0 = time.perf_counter()
@@ -192,6 +194,7 @@ def run_react_agent(
                 conversation=messages,
             )
         if patch_err:
+            final_patch_err = patch_err
             messages.append(
                 ChatMessage(
                     role="user",
@@ -211,7 +214,7 @@ def run_react_agent(
                     content=(
                         "Turn budget reached. Do NOT call any tools or output JSON blocks. "
                         "Based on the files and context already observed, output ONLY your final "
-                        "SEARCH/REPLACE edit block(s) (or unified diff in a ```diff block) now."
+                        "SEARCH/REPLACE edit block(s) for source files (do NOT edit test files or use raw @@ diffs) now."
                     ),
                 )
             )
@@ -224,7 +227,7 @@ def run_react_agent(
                 latency_ms=(time.perf_counter() - t_final) * 1000.0,
             )
             messages.append(ChatMessage(role="assistant", content=final_resp.content))
-            final_patch, _ = extract_candidate_patch(
+            final_patch, final_err = extract_candidate_patch(
                 final_resp.content, repo_dir=inspector.repo_root
             )
             if final_patch:
@@ -235,6 +238,8 @@ def run_react_agent(
                     telemetry=telemetry,
                     conversation=messages,
                 )
+            if final_err:
+                final_patch_err = final_err
             break
 
         # Parse and execute tool calls
@@ -258,14 +263,14 @@ def run_react_agent(
             messages.append(
                 ChatMessage(
                     role="user",
-                    content=f"{error_feedback}\nPlease correct your tool call or provide the final patch in a ```diff block.",
+                    content=f"{error_feedback}\nPlease correct your tool call or provide the final SEARCH/REPLACE edit block.",
                 )
             )
         else:
             messages.append(
                 ChatMessage(
                     role="user",
-                    content="No tool action or diff patch detected. Please either call an inspection tool (e.g. read_file, search_code) or output your final patch in a ```diff block.",
+                    content="No tool action or edit block detected. Please either call an inspection tool (e.g. read_file, search_code) or output your final SEARCH/REPLACE edit block.",
                 )
             )
 
@@ -275,5 +280,5 @@ def run_react_agent(
         turns=turns_completed,
         telemetry=telemetry,
         conversation=messages,
-        error=f"Exceeded maximum turn budget of {max_turns} turns without producing a patch.",
+        error=final_patch_err or f"Exceeded maximum turn budget of {max_turns} turns without producing a patch.",
     )
