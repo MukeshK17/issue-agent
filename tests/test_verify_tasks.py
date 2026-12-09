@@ -107,3 +107,24 @@ def test_parse_junit_failures_extracts_failure_and_error(tmp_path: Path) -> None
     assert "::tests.test_b" in failures
     assert "IndentationError: unexpected indent" in failures["::tests.test_b"]
 
+
+def test_make_memory_limiter_caps_rlimit_as(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify _make_memory_limiter returns a callable on POSIX that sets RLIMIT_AS."""
+    import os
+    import resource
+
+    from dataset.verify_tasks import _make_memory_limiter
+
+    if os.name != "posix":
+        assert _make_memory_limiter() is None
+        return
+
+    calls: list[tuple[int, tuple[int, int]]] = []
+    monkeypatch.setattr(resource, "getrlimit", lambda _res: (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+    monkeypatch.setattr(resource, "setrlimit", lambda res, lim: calls.append((res, lim)))
+
+    fn = _make_memory_limiter(max_memory_mb=1024)
+    assert fn is not None
+    fn()
+    assert calls == [(resource.RLIMIT_AS, (1024 * 1024 * 1024, resource.RLIM_INFINITY))]
+

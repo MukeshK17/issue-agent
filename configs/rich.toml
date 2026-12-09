@@ -14,7 +14,7 @@ command = "pytest"
 python_version = "3.12"
 default_groups = []
 optional_groups = []
-timeout = 300
+timeout = 120
 
 [filters]
 max_files = 5
