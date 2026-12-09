@@ -128,3 +128,46 @@ def test_make_memory_limiter_caps_rlimit_as(monkeypatch: pytest.MonkeyPatch) -> 
     fn()
     assert calls == [(resource.RLIMIT_AS, (1024 * 1024 * 1024, resource.RLIM_INFINITY))]
 
+
+def test_run_tests_sync_deps_skips_no_sync_even_when_venv_exists(tmp_path: Path) -> None:
+    """Verify sync_deps=True avoids --no-sync even when a local .venv directory exists."""
+    (tmp_path / ".venv").mkdir()
+    base_config = load_config()
+    custom_config = RepoConfig(
+        repository=base_config.repository,
+        paths=base_config.paths,
+        filters=base_config.filters,
+        test_runner=RunnerSettings(
+            command="pytest",
+            python_version="3.12",
+            timeout=60,
+            default_groups=[],
+            optional_groups=[],
+            sync_deps=True,
+        ),
+    )
+
+    captured_cmds: list[list[str]] = []
+
+    def mock_sh(cmd: list[str], cwd: Path, timeout: int) -> MagicMock:
+        captured_cmds.append(cmd)
+        for arg in cmd:
+            if arg.startswith("--junitxml="):
+                Path(arg.split("=", 1)[1]).write_text(
+                    '<testsuites><testcase classname="m" name="t"/></testsuites>',
+                    encoding="utf-8",
+                )
+        proc = MagicMock()
+        proc.stdout = "PASSED"
+        proc.stderr = ""
+        proc.returncode = 0
+        return proc
+
+    with patch("dataset.verify_tasks.sh", side_effect=mock_sh):
+        results, err = run_tests(test_files=["tests/test_a.py"], groups=[], config=custom_config, cwd=tmp_path)
+
+    assert err is None
+    assert results == {"m::t": "pass"}
+    assert "--no-sync" not in captured_cmds[0]
+    assert "--python" in captured_cmds[0]
+

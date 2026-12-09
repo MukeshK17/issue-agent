@@ -131,7 +131,8 @@ def run_tests(
 
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "result.xml"
-        if not groups and (cwd / ".venv").is_dir():
+        sync_deps = bool(getattr(config.test_runner, "sync_deps", False)) if config else False
+        if not sync_deps and not groups and (cwd / ".venv").is_dir():
             uv_flags: list[str] = ["--no-sync"]
         else:
             uv_flags = ["--python", python_version]
