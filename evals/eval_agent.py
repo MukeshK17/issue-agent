@@ -199,7 +199,7 @@ def evaluate_task_strategy(
                 task=task,
                 initial_patch=react_res.patch or "",
                 llm=llm,
-                max_retries=2,
+                max_retries=3,
                 repo_dir=repo_dir,
                 eval_fn=_eval_with_config,
                 initial_error=react_res.error,
