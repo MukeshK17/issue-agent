@@ -373,6 +373,8 @@ def run_benchmark(
                 initial_context=initial_context,
                 config=config,
             )
+            if prev is not None and _is_transient_error(summary):
+                continue
             summaries_by_id[tid] = summary
             _write_report(out, _build_report(strategy, _ordered_summaries()))
     finally:
