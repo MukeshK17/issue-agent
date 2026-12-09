@@ -14,6 +14,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,12 +29,36 @@ TASKS = Path("data/tasks_candidates.json")
 OUT = Path("data/verified_tasks.json")
 LOGS = Path("data/logs")
 TIMEOUT = 900  # fallback seconds per pytest run
+MAX_MEMORY_MB = int(os.environ.get("VERIFY_MAX_MEMORY_MB", "4096"))
 
 # uv should use marimo's own environment, not this project's .venv
 ENV = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
 
 
+def _make_memory_limiter(max_memory_mb: int = MAX_MEMORY_MB) -> Callable[[], None] | None:
+    """Return a POSIX preexec_fn capping child virtual memory via RLIMIT_AS."""
+    if os.name != "posix" or max_memory_mb <= 0:
+        return None
+    limit_bytes = max_memory_mb * 1024 * 1024
+
+    def _apply_limit() -> None:
+        try:
+            import resource
+
+            _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+            target = limit_bytes if hard == resource.RLIM_INFINITY else min(limit_bytes, hard)
+            resource.setrlimit(resource.RLIMIT_AS, (target, hard))
+        except (ImportError, OSError, ValueError):
+            pass
+
+    return _apply_limit
+
+
 def sh(cmd: list[str], cwd: Path = MARIMO, **kw: Any) -> subprocess.CompletedProcess[str]:
+    if kw.get("timeout") is not None and "preexec_fn" not in kw:
+        limiter = _make_memory_limiter()
+        if limiter is not None:
+            kw["preexec_fn"] = limiter
     return subprocess.run(cmd, check=False, cwd=cwd, env=ENV, capture_output=True, text=True, **kw)
 
 
