@@ -68,6 +68,19 @@ Evaluated across the 20 tasks in `tasks/dev.json` using exact codebase snapshott
 
 ---
 
+## Agent Resolution Benchmarks (Multi-Repo)
+
+Evaluated end-to-end using `evals/eval_agent.py` with `nvidia/nemotron-3-ultra-550b-a55b` (`react_repair` + `--retrieve-context` + `SEARCH/REPLACE`):
+
+| Repository | Split / Scope | Strategy | Applied | Resolved | Notes |
+|---|---|---|---|---|---|
+| `ashita-ai/conduit` | 3 dev tasks | `zero_shot` | 1 / 3 (33.3%) | 0 / 3 (0.0%) | Baseline |
+| `ashita-ai/conduit` | 11 dev tasks | `react_repair` | 5 / 11 (45.5% baseline, 8 / 11 peak) | **2 / 11 (18.2%)** | **3 / 11 (27.3%)** unique PRs resolved across runs (`#261`, `#246`, `#227`) |
+| `Textualize/rich` | 5 smoke tasks | `react_repair` | 3 / 5 (60.0%) | **2 / 5 (40.0%)** | `#3063`, `#3067` |
+| `Textualize/rich` | 63 dev tasks (`43 ok`, `20 partial`) | `react_repair` | 24 / 63 (38.1%) | **19 / 63 (30.2%)** | **19 / 52 (36.5%)** excluding 11 API timeouts; 79.2% of applied patches passed all tests |
+
+---
+
 ## Multi-Repository Configuration (`configs/*.toml`)
 
 The platform decouples repository-specific paths, test commands, and filters using declarative TOML schemas:
