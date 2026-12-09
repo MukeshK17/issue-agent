@@ -165,6 +165,30 @@ def count(results: dict[str, str], status: str) -> int:
     return sum(1 for v in results.values() if v == status)
 
 
+def _load_verified_tasks(out_file: Path) -> dict[int, dict[str, Any]]:
+    """Load existing verification records safely, tolerating empty/corrupt JSON."""
+    if not out_file.is_file():
+        return {}
+    try:
+        raw = out_file.read_text(encoding="utf-8").strip()
+        if not raw:
+            return {}
+        items = json.loads(raw)
+        if not isinstance(items, list):
+            return {}
+        return {int(r["pr"]): r for r in items if isinstance(r, dict) and "pr" in r}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_verified_tasks(out_file: Path, records: list[dict[str, Any]]) -> None:
+    """Atomically persist verification records to out_file via temp-file replace."""
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp_file = out_file.with_suffix(".tmp")
+    tmp_file.write_text(json.dumps(records, indent=1), encoding="utf-8")
+    os.replace(tmp_file, out_file)
+
+
 def verify(
     t: dict[str, Any],
     groups: list[str],
@@ -263,8 +287,12 @@ def main() -> None:
     tasks_file = artifacts_dir / "tasks_candidates.json"
     out_file = artifacts_dir / "verified_tasks.json"
     logs_dir = artifacts_dir / "logs"
-    if (config_data_dir / "tasks_candidates.json").exists() and config.repository.repo != "marimo":
-        tasks_file = config_data_dir / "tasks_candidates.json"
+    if config.repository.repo != "marimo":
+        repo_candidates = Path("data") / f"{config.repository.repo}_tasks_candidates.json"
+        if (config_data_dir / "tasks_candidates.json").exists():
+            tasks_file = config_data_dir / "tasks_candidates.json"
+        elif repo_candidates.exists():
+            tasks_file = repo_candidates
         out_file = Path("data") / f"{config.repository.repo}_verified_tasks.json"
         logs_dir = Path("data") / f"{config.repository.repo}_logs"
 
@@ -281,9 +309,9 @@ def main() -> None:
     if args.limit:
         tasks = tasks[: args.limit]
 
-    done = {r["pr"]: r for r in json.loads(out_file.read_text(encoding="utf-8"))} if out_file.exists() else {}
+    done = _load_verified_tasks(out_file)
     if args.redo:
-        done = {pr: r for pr, r in done.items() if r["verdict"] == "ok"}
+        done = {pr: r for pr, r in done.items() if r.get("verdict") == "ok"}
     todo = [t for t in tasks if t["pr"] not in done]
     print(f"{len(tasks)} tasks selected, {len(done)} already verified, {len(todo)} to run")
     print("pytest groups:", " ".join(groups))
@@ -292,7 +320,7 @@ def main() -> None:
         for i, t in enumerate(todo, 1):
             rec = verify(t, groups, config=config, repo_dir=repo_dir, logs_dir=logs_dir)
             done[t["pr"]] = rec
-            out_file.write_text(json.dumps(list(done.values()), indent=1), encoding="utf-8")
+            _save_verified_tasks(out_file, list(done.values()))
             print(f"[{i}/{len(todo)}] PR {t['pr']} -> {rec['verdict']}", flush=True)
     finally:
         try:
