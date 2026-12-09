@@ -171,3 +171,20 @@ def test_run_tests_sync_deps_skips_no_sync_even_when_venv_exists(tmp_path: Path)
     assert "--no-sync" not in captured_cmds[0]
     assert "--python" in captured_cmds[0]
 
+
+def test_load_and_save_verified_tasks_atomic_and_resilient(tmp_path: Path) -> None:
+    """Verify _save_verified_tasks writes atomically and _load_verified_tasks recovers from corrupt files."""
+    from dataset.verify_tasks import _load_verified_tasks, _save_verified_tasks
+
+    out = tmp_path / "nested" / "verified_tasks.json"
+    out.parent.mkdir(parents=True)
+    out.write_text("{corrupt json", encoding="utf-8")
+    assert _load_verified_tasks(out) == {}
+
+    records = [{"pr": 101, "verdict": "ok"}, {"pr": 102, "verdict": "partial"}]
+    _save_verified_tasks(out, records)
+    loaded = _load_verified_tasks(out)
+    assert set(loaded.keys()) == {101, 102}
+    assert loaded[101]["verdict"] == "ok"
+    assert not out.with_suffix(".tmp").exists()
+
