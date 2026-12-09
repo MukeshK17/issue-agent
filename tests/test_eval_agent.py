@@ -319,3 +319,26 @@ def test_openai_provider_handles_missing_content_key() -> None:
         out = p.complete([ChatMessage(role="user", content="hi")])
 
     assert out.content == ""
+
+
+def test_openai_provider_streaming_sse_assembly() -> None:
+    from unittest.mock import MagicMock
+
+    from agent.llm import ChatMessage, OpenAICompatibleProvider
+
+    sse_resp = MagicMock()
+    sse_resp.status_code = 200
+    sse_resp.iter_lines.return_value = [
+        'data: {"choices": [{"delta": {"content": "Hello "}}]}',
+        'data: {"choices": [{"delta": {"content": "world"}}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}',
+        "data: [DONE]",
+    ]
+
+    p = OpenAICompatibleProvider(model="m", api_key="k", stream=True, max_retries=0)
+    with patch("requests.post", return_value=sse_resp) as mock_post:
+        out = p.complete([ChatMessage(role="user", content="hi")])
+
+    assert out.content == "Hello world"
+    assert out.prompt_tokens == 10
+    assert out.completion_tokens == 2
+    assert mock_post.call_args.kwargs["stream"] is True
