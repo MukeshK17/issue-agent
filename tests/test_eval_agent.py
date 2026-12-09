@@ -273,3 +273,30 @@ def test_create_llm_provider_timeout_and_retries_override() -> None:
     assert isinstance(p, OpenAICompatibleProvider)
     assert p.timeout == 45
     assert p.max_retries == 1
+
+
+def test_openai_provider_429_respects_retry_after() -> None:
+    from unittest.mock import MagicMock
+
+    from agent.llm import ChatMessage, OpenAICompatibleProvider
+
+    rate_limited = MagicMock()
+    rate_limited.status_code = 429
+    rate_limited.headers = {"Retry-After": "12"}
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 1},
+    }
+
+    p = OpenAICompatibleProvider(model="m", api_key="k", max_retries=1)
+    with (
+        patch("requests.post", side_effect=[rate_limited, ok_resp]),
+        patch("agent.llm.time.sleep") as mock_sleep,
+    ):
+        out = p.complete([ChatMessage(role="user", content="hi")])
+
+    assert out.content == "ok"
+    mock_sleep.assert_called_once_with(12.0)
