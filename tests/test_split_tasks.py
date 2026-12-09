@@ -148,3 +148,17 @@ def test_main_file_not_found(tmp_path: Path) -> None:
         "--verified", str(tmp_path / "missing2.json"),
     ])
     assert code == 1
+
+
+def test_split_tasks_runs_as_script() -> None:
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "dataset/split_tasks.py", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "Partition verified tasks" in proc.stdout

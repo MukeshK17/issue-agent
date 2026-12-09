@@ -13,6 +13,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from dataset.config import load_config
 
 
@@ -137,7 +141,16 @@ def main(argv: list[str] | None = None) -> int:
     data_dir = Path(config.paths.data_dir)
 
     candidates_path = args.candidates or (data_dir / "tasks_candidates.json")
+    if args.candidates is None and not candidates_path.is_file():
+        repo_candidates = Path("data") / f"{config.repository.repo}_tasks_candidates.json"
+        if repo_candidates.is_file():
+            candidates_path = repo_candidates
+
     verified_path = args.verified or (data_dir / "verified_tasks.json")
+    if args.verified is None and not verified_path.is_file():
+        repo_verified = Path("data") / f"{config.repository.repo}_verified_tasks.json"
+        if repo_verified.is_file():
+            verified_path = repo_verified
 
     try:
         tasks = load_and_filter_tasks(candidates_path, verified_path)
