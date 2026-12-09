@@ -30,7 +30,7 @@ exact existing lines from the file (copied verbatim, WITHOUT line numbers)
 replacement lines
 >>>>>>> REPLACE
 ```
-Provide ONLY the edit block(s) (or a complete unified diff in a ```diff block)."""
+Provide ONLY SEARCH/REPLACE edit block(s) for source/implementation files (do NOT edit test files or use raw unified diff @@ hunks)."""
 
 
 @dataclass
