@@ -47,7 +47,7 @@ exact existing lines from the file (copied verbatim, without line numbers)
 replacement lines
 >>>>>>> REPLACE
 ```
-(Or a complete unified git diff inside a ```diff code block.)
+Do not use raw unified diff (`@@`) hunks; always use SEARCH/REPLACE blocks with exact lines copied from `read_file`.
 """
 
 DIFF_BLOCK_REGEX = re.compile(r"```(?:diff|patch)?\s*\n(--- [^\n]+\n\+\+\+ [^\n]+[\s\S]*?)\n```", re.IGNORECASE)
