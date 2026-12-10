@@ -108,8 +108,8 @@ def test_parse_junit_failures_extracts_failure_and_error(tmp_path: Path) -> None
     assert "IndentationError: unexpected indent" in failures["::tests.test_b"]
 
 
-def test_make_memory_limiter_caps_rlimit_as(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify _make_memory_limiter returns a callable on POSIX that sets RLIMIT_AS."""
+def test_make_memory_limiter_caps_rlimit_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify _make_memory_limiter returns a callable on POSIX that sets RLIMIT_DATA."""
     import os
     import resource
 
@@ -126,7 +126,7 @@ def test_make_memory_limiter_caps_rlimit_as(monkeypatch: pytest.MonkeyPatch) -> 
     fn = _make_memory_limiter(max_memory_mb=1024)
     assert fn is not None
     fn()
-    assert calls == [(resource.RLIMIT_AS, (1024 * 1024 * 1024, resource.RLIM_INFINITY))]
+    assert calls == [(resource.RLIMIT_DATA, (1024 * 1024 * 1024, resource.RLIM_INFINITY))]
 
 
 def test_run_tests_sync_deps_skips_no_sync_even_when_venv_exists(tmp_path: Path) -> None:
