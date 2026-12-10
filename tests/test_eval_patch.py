@@ -46,7 +46,7 @@ def test_evaluate_patch_empty_patch(tmp_path: Path) -> None:
 
     with patch("agent.eval_patch.git"):
         res = evaluate_patch(task, "   \n", repo_dir=repo_dir)
-        assert res.applied
+        assert not res.applied
         assert not res.resolved
         assert "empty" in (res.apply_error or "")
 
