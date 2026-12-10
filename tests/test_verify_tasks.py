@@ -188,3 +188,12 @@ def test_load_and_save_verified_tasks_atomic_and_resilient(tmp_path: Path) -> No
     assert loaded[101]["verdict"] == "ok"
     assert not out.with_suffix(".tmp").exists()
 
+
+def test_normalize_uv_groups() -> None:
+    """Verify bare group names get '--group' while existing flags are preserved."""
+    from dataset.verify_tasks import _normalize_uv_groups
+
+    assert _normalize_uv_groups(["test"]) == ["--group", "test"]
+    assert _normalize_uv_groups(["--group", "dev"]) == ["--group", "dev"]
+    assert _normalize_uv_groups(["--group=test", "extra"]) == ["--group=test", "--group", "extra"]
+
