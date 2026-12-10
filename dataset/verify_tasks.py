@@ -36,7 +36,7 @@ ENV = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
 
 
 def _make_memory_limiter(max_memory_mb: int = MAX_MEMORY_MB) -> Callable[[], None] | None:
-    """Return a POSIX preexec_fn capping child virtual memory via RLIMIT_AS."""
+    """Return a POSIX preexec_fn capping child heap memory via RLIMIT_DATA."""
     if os.name != "posix" or max_memory_mb <= 0:
         return None
     limit_bytes = max_memory_mb * 1024 * 1024
@@ -45,9 +45,9 @@ def _make_memory_limiter(max_memory_mb: int = MAX_MEMORY_MB) -> Callable[[], Non
         try:
             import resource
 
-            _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+            _soft, hard = resource.getrlimit(resource.RLIMIT_DATA)
             target = limit_bytes if hard == resource.RLIM_INFINITY else min(limit_bytes, hard)
-            resource.setrlimit(resource.RLIMIT_AS, (target, hard))
+            resource.setrlimit(resource.RLIMIT_DATA, (target, hard))
         except (ImportError, OSError, ValueError):
             pass
 
