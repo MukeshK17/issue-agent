@@ -113,6 +113,24 @@ def flips(before: dict[str, str], after: dict[str, str]) -> list[str]:
     return sorted(k for k, v in after.items() if v == "pass" and before.get(k) != "pass")
 
 
+def _normalize_uv_groups(groups: list[str]) -> list[str]:
+    """Ensure bare group names (e.g. 'test') are prefixed with '--group'."""
+    normalized: list[str] = []
+    expect_value = False
+    for item in groups:
+        if expect_value:
+            normalized.append(item)
+            expect_value = False
+        elif item == "--group":
+            normalized.append(item)
+            expect_value = True
+        elif item.startswith("-"):
+            normalized.append(item)
+        else:
+            normalized.extend(["--group", item])
+    return normalized
+
+
 def run_tests(
     test_files: list[str],
     groups: list[str],
@@ -131,15 +149,16 @@ def run_tests(
 
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "result.xml"
+        norm_groups = _normalize_uv_groups(groups)
         sync_deps = bool(getattr(config.test_runner, "sync_deps", False)) if config else False
-        if not sync_deps and not groups and (cwd / ".venv").is_dir():
+        if not sync_deps and not norm_groups and (cwd / ".venv").is_dir():
             uv_flags: list[str] = ["--no-sync"]
         else:
             uv_flags = ["--python", python_version]
         cmd = [
             "uv", "run",
             *uv_flags,
-            *groups,
+            *norm_groups,
             test_command,
             *test_files,
             "-q", "-p", "no:sugar", "-p", "no:cacheprovider",
