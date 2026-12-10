@@ -85,7 +85,7 @@ def evaluate_patch(
     # 2. If patch is empty, it does not resolve the issue
     if not patch_diff.strip():
         return EvalPatchResult(
-            applied=True,
+            applied=False,
             resolved=False,
             apply_error="Patch diff is empty.",
         )
