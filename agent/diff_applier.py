@@ -7,6 +7,7 @@ supporting offset adjustment when original line numbers drift.
 from __future__ import annotations
 
 import difflib
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -121,6 +122,26 @@ def _closest_match_hint(original: list[str], pattern: list[str]) -> str:
     return ""
 
 
+def _suggest_repo_paths(repo_dir: Path, rel_path: str, limit: int = 5) -> list[str]:
+    """Find candidate repository paths matching the missing file's basename or stem."""
+    target_name = Path(rel_path).name.lower()
+    target_stem = Path(rel_path).stem.lower()
+    exact_name: list[str] = []
+    stem_match: list[str] = []
+    skip_dirs = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".pytest_cache"}
+
+    for root, dirs, files in os.walk(repo_dir):
+        dirs[:] = [d for d in dirs if d not in skip_dirs]
+        for fname in files:
+            low = fname.lower()
+            rel = str((Path(root) / fname).relative_to(repo_dir)).replace("\\", "/")
+            if low == target_name:
+                exact_name.append(rel)
+            elif target_stem and target_stem in low and fname.endswith(".py"):
+                stem_match.append(rel)
+    return (exact_name + stem_match)[:limit]
+
+
 def _clean_edit_path(raw_path: str) -> str:
     cleaned = raw_path.strip().strip("`\"'")
     if cleaned.startswith(("a/", "b/")):
@@ -198,6 +219,15 @@ def search_replace_to_unified_diff(
                     False,
                     None,
                     f"SEARCH block #{edit_idx} for {rel_path} is empty on a non-empty file.",
+                )
+
+            if not file_path.is_file() and edit_idx == 1 and not updated_lines:
+                suggestions = _suggest_repo_paths(repo_dir, rel_path)
+                hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+                return (
+                    False,
+                    None,
+                    f"Target file '{rel_path}' does not exist in repository.{hint}",
                 )
 
             match_idx = _find_best_match_idx(
