@@ -303,3 +303,24 @@ def test_search_replace_mismatch_reports_closest_line_hint(tmp_path: Path) -> No
     assert ok is False
     assert err is not None
     assert "closest match near line" in err
+
+
+def test_search_replace_missing_file_suggests_repo_paths(tmp_path: Path) -> None:
+    real_dir = tmp_path / "pkg" / "ui"
+    real_dir.mkdir(parents=True)
+    (real_dir / "table.py").write_text("def render():\n    return 1\n", encoding="utf-8")
+
+    edit = (
+        "```edit table.py\n"
+        "<<<<<<< SEARCH\n"
+        "def render():\n"
+        "=======\n"
+        "def render():\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is False
+    assert err is not None
+    assert "does not exist in repository" in err
+    assert "pkg/ui/table.py" in err
