@@ -75,9 +75,10 @@ Evaluated end-to-end using `evals/eval_agent.py` with `nvidia/nemotron-3-ultra-5
 | Repository | Split / Scope | Strategy | Applied | Resolved | Notes |
 |---|---|---|---|---|---|
 | `ashita-ai/conduit` | 3 dev tasks | `zero_shot` | 1 / 3 (33.3%) | 0 / 3 (0.0%) | Baseline |
-| `ashita-ai/conduit` | 11 dev tasks | `react_repair` | 5 / 11 (45.5% baseline, 8 / 11 peak) | **2 / 11 (18.2%)** | **3 / 11 (27.3%)** unique PRs resolved across runs (`#261`, `#246`, `#227`) |
+| `ashita-ai/conduit` | 11 dev tasks | `react_repair` | 5 / 11 (45.5% baseline, 8 / 11 peak) | **3 / 11 (27.3%)** | **4 / 11 (36.4%)** unique PRs resolved across runs (`#261`, `#246`, `#229`, `#227`) |
 | `Textualize/rich` | 5 smoke tasks | `react_repair` | 3 / 5 (60.0%) | **2 / 5 (40.0%)** | `#3063`, `#3067` |
 | `Textualize/rich` | 63 dev tasks (`43 ok`, `20 partial`) | `react_repair` | 44 / 63 (69.8%) | **31 / 63 (49.2%)** | **23 / 43 (53.5%)** on verified `ok` tasks (82.1% pass rate once applied); 0 timeouts / 0 `429`s with SSE streaming + pacing |
+| `marimo-team/marimo` | 20 dev tasks (`tasks/dev.json`) | `react_repair` | 6 / 20 (30.0%) | **2 / 20 (10.0%)** | **3 / 20 (15.0%)** cumulative (`#9812`, `#10239`, `#10341`) after `RLIMIT_DATA` fix |
 
 ---
 
