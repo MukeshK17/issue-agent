@@ -196,3 +196,40 @@ def test_react_agent_propagates_final_turn_patch_error(sample_sandbox: Path) -> 
     assert result.patch is None
     assert result.error is not None
     assert "SEARCH block #1 did not match any lines in marimo/parser.py" in result.error
+
+
+def test_react_agent_rejects_test_file_edits_early(sample_sandbox: Path) -> None:
+    (sample_sandbox / "tests").mkdir(exist_ok=True)
+    (sample_sandbox / "tests" / "test_parser.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    inspector = RepoInspector(sample_sandbox)
+    task = {
+        "pr": 108,
+        "issue_title": "Fix None",
+        "issue_body": "Handle None",
+        "test_files": ["tests/test_parser.py"],
+    }
+
+    bad_test_edit = (
+        "```edit tests/test_parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "    assert True\n"
+        "=======\n"
+        "    assert False\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    good_src_edit = (
+        "```edit marimo/parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "def parse_cell(cell_id: str):\n"
+        "=======\n"
+        "def parse_cell(cell_id: str | None):\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    llm = MockLLMProvider(responses=[bad_test_edit, good_src_edit])
+
+    result = run_react_agent(task, llm=llm, inspector=inspector, max_turns=3)
+    assert result.success is True
+    assert result.turns == 2
+    assert "+def parse_cell(cell_id: str | None):" in (result.patch or "")
