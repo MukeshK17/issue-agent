@@ -342,3 +342,12 @@ def test_openai_provider_streaming_sse_assembly() -> None:
     assert out.prompt_tokens == 10
     assert out.completion_tokens == 2
     assert mock_post.call_args.kwargs["stream"] is True
+
+
+def test_create_llm_provider_stream_and_pacing_override() -> None:
+    from agent.llm import OpenAICompatibleProvider, create_llm_provider
+
+    p = create_llm_provider("openai", model="m", stream=True, min_interval_s=1.5)
+    assert isinstance(p, OpenAICompatibleProvider)
+    assert p.stream is True
+    assert p.min_interval_s == 1.5
