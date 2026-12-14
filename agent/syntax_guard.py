@@ -7,6 +7,7 @@ providing structured diagnostics on syntax, indentation, and tab errors.
 from __future__ import annotations
 
 import ast
+import warnings
 from pathlib import Path
 
 
@@ -24,7 +25,9 @@ def check_source_syntax(
         A tuple of (is_valid, diagnostic_message). If valid, diagnostic is None.
     """
     try:
-        ast.parse(source_code, filename=filename)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            ast.parse(source_code, filename=filename)
     except (SyntaxError, IndentationError, TabError) as exc:
         lineno = exc.lineno or 0
         offset = exc.offset or 1

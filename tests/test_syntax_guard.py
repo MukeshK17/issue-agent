@@ -98,3 +98,18 @@ def test_check_source_syntax_invalid() -> None:
     assert "Syntax validation failed in <test_compute>" in diag
     assert "SyntaxError" in diag
 
+
+def test_ast_parse_suppresses_target_repo_syntax_warnings() -> None:
+    import warnings
+
+    from retrieval.chunking import chunk_ast_python
+
+    code = 'def f():\n    return "\\s+"\n'.replace("\\\\", "\\")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        ok, diag = check_source_syntax(code)
+        chunks = chunk_ast_python("sample.py", code)
+    assert ok is True
+    assert diag is None
+    assert len(chunks) == 1
+
