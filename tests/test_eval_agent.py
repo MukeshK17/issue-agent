@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -427,3 +428,60 @@ def test_create_llm_provider_fallback_models() -> None:
     )
     assert isinstance(p, OpenAICompatibleProvider)
     assert p.fallback_models == ["backup-1", "backup-2"]
+
+
+def test_run_benchmark_use_worktree_creates_and_cleans_up(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".venv").mkdir()
+
+    tasks_file = tmp_path / "tasks.json"
+    tasks_file.write_text(
+        json.dumps(
+            [
+                {
+                    "task_id": "t1",
+                    "pr_number": 1,
+                    "title": "Fix bug",
+                    "problem_statement": "Fix it",
+                    "base_sha": "abc123",
+                    "test_files": ["tests/test_a.py"],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_file = tmp_path / "out.json"
+    seen_repo_dirs: list[Path] = []
+    git_calls: list[tuple[tuple[Any, ...], Path | None]] = []
+
+    def fake_repo_git(*args: Any, cwd: Path | None = None, **kwargs: Any) -> str:
+        git_calls.append((args, cwd))
+        if len(args) >= 4 and args[0] == "worktree" and args[1] == "add":
+            Path(args[3]).mkdir(parents=True, exist_ok=True)
+        return ""
+
+    def fake_eval(patch: str, task: dict[str, Any], repo_dir: Path | str = "", **kwargs: Any) -> EvalPatchResult:
+        seen_repo_dirs.append(Path(repo_dir))
+        return EvalPatchResult(applied=True, resolved=True)
+
+    with patch("evals.eval_agent.repo_git", side_effect=fake_repo_git):
+        report = run_benchmark(
+            tasks_path=tasks_file,
+            strategy="zero_shot",
+            llm=MockLLMProvider(default_response="```diff\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n```"),
+            output_path=out_file,
+            eval_fn=fake_eval,
+            repo_dir=repo,
+            use_worktree=True,
+        )
+
+    assert report.resolved_tasks == 1
+    assert len(seen_repo_dirs) == 1
+    wt_path = seen_repo_dirs[0]
+    assert wt_path != repo
+    assert not wt_path.exists()
+    assert git_calls[0][0][:3] == ("worktree", "add", "--detach")
+    assert git_calls[0][1] == repo
+    assert git_calls[-1][0] == ("worktree", "remove", "--force", str(wt_path))
+    assert git_calls[-1][1] == repo

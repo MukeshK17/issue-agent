@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
+import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -316,6 +318,7 @@ def run_benchmark(
     config: RepoConfig | None = None,
     resume: bool = False,
     retry_errors: bool = False,
+    use_worktree: bool = False,
 ) -> BenchmarkReport:
     """Run agent evaluation benchmark across dev tasks and save results."""
     path = Path(tasks_path)
@@ -333,13 +336,25 @@ def run_benchmark(
     existing_by_id = _load_existing_summaries(out) if (resume or retry_errors) else {}
     summaries_by_id: dict[str, TaskEvalSummary] = dict(existing_by_id)
 
-    repo_path = Path(repo_dir)
-    has_git_sandbox = (repo_path / ".git").is_dir()
+    base_repo_path = Path(repo_dir)
+    has_git_sandbox = (base_repo_path / ".git").is_dir()
+    worktree_tmp_root: Path | None = None
+    eval_repo_path = base_repo_path
     orig_branch: str | None = None
     if has_git_sandbox:
-        branch_proc = repo_sh(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_path)
-        if branch_proc.returncode == 0:
-            orig_branch = branch_proc.stdout.strip()
+        if use_worktree:
+            worktree_tmp_root = Path(tempfile.mkdtemp(prefix="issue_agent_wt_"))
+            wt_dir = worktree_tmp_root / "repo"
+            repo_git("worktree", "add", "--detach", str(wt_dir), "HEAD", cwd=base_repo_path)
+            venv_src = base_repo_path / ".venv"
+            venv_dst = wt_dir / ".venv"
+            if venv_src.exists() and not venv_dst.exists():
+                venv_dst.symlink_to(venv_src.resolve())
+            eval_repo_path = wt_dir
+        else:
+            branch_proc = repo_sh(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=base_repo_path)
+            if branch_proc.returncode == 0:
+                orig_branch = branch_proc.stdout.strip()
 
     def _ordered_summaries() -> list[TaskEvalSummary]:
         ordered: list[TaskEvalSummary] = []
@@ -358,14 +373,14 @@ def run_benchmark(
 
             base_sha = task.get("base_sha")
             if has_git_sandbox and base_sha:
-                repo_git("reset", "--hard", cwd=repo_path)
-                repo_git("clean", "-fdx", "-e", ".venv", cwd=repo_path)
-                repo_git("checkout", str(base_sha), cwd=repo_path)
+                repo_git("reset", "--hard", cwd=eval_repo_path)
+                repo_git("clean", "-fdx", "-e", ".venv", cwd=eval_repo_path)
+                repo_git("checkout", str(base_sha), cwd=eval_repo_path)
 
             code_context: Any = ""
             initial_context = ""
             if retrieve_context:
-                ctx_state = retrieve_context_node({"task": task, "repo_dir": str(repo_dir)})
+                ctx_state = retrieve_context_node({"task": task, "repo_dir": str(eval_repo_path)})
                 snippets = ctx_state.get("snippets", [])
                 if strategy in ("zero_shot", "repair_loop"):
                     code_context = snippets
@@ -376,7 +391,7 @@ def run_benchmark(
                 strategy=strategy,
                 llm=provider,
                 code_context=code_context,
-                repo_dir=repo_dir,
+                repo_dir=eval_repo_path,
                 eval_fn=eval_fn,
                 initial_context=initial_context,
                 config=config,
@@ -386,9 +401,15 @@ def run_benchmark(
             summaries_by_id[tid] = summary
             _write_report(out, _build_report(strategy, _ordered_summaries()))
     finally:
-        if has_git_sandbox and orig_branch and orig_branch != "HEAD":
-            repo_git("reset", "--hard", cwd=repo_path)
-            repo_git("checkout", orig_branch, cwd=repo_path)
+        if worktree_tmp_root is not None:
+            try:
+                repo_git("worktree", "remove", "--force", str(eval_repo_path), cwd=base_repo_path)
+            except (RuntimeError, OSError) as exc:
+                logger.warning(f"Failed to remove git worktree {eval_repo_path}: {exc}")
+            shutil.rmtree(worktree_tmp_root, ignore_errors=True)
+        elif has_git_sandbox and orig_branch and orig_branch != "HEAD":
+            repo_git("reset", "--hard", cwd=eval_repo_path)
+            repo_git("checkout", orig_branch, cwd=eval_repo_path)
 
     report = _build_report(strategy, _ordered_summaries())
     _write_report(out, report)
@@ -461,6 +482,11 @@ def main() -> None:
         default=None,
         help="Fallback model(s) to try if primary model fails with transient errors",
     )
+    parser.add_argument(
+        "--worktree",
+        action="store_true",
+        help="Run evaluation inside an isolated temporary git worktree",
+    )
     parser.add_argument("--out", default="data/eval_agent_results.json", help="Output path")
     args = parser.parse_args()
 
@@ -486,6 +512,7 @@ def main() -> None:
         config=cfg,
         resume=args.resume,
         retry_errors=args.retry_errors,
+        use_worktree=args.worktree,
     )
     print(f"Benchmark completed: {report.resolved_tasks}/{report.total_tasks} resolved ({report.resolve_rate:.1%})")
 
