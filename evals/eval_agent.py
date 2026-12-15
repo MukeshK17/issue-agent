@@ -447,6 +447,12 @@ def main() -> None:
         default=None,
         help="Minimum seconds between consecutive LLM API requests",
     )
+    parser.add_argument(
+        "--fallback-model",
+        action="append",
+        default=None,
+        help="Fallback model(s) to try if primary model fails with transient errors",
+    )
     parser.add_argument("--out", default="data/eval_agent_results.json", help="Output path")
     args = parser.parse_args()
 
@@ -458,6 +464,7 @@ def main() -> None:
         max_retries=args.llm_max_retries,
         stream=args.llm_stream,
         min_interval_s=args.llm_min_interval_s,
+        fallback_models=args.fallback_model,
     )
     cfg = load_config(args.config) if args.config else None
     report = run_benchmark(
