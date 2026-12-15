@@ -15,6 +15,7 @@ from typing import Any
 from agent.context_budget import estimate_tokens, truncate_text
 from agent.diff_applier import (
     parse_search_replace_blocks,
+    parse_unified_diff,
     search_replace_to_unified_diff,
 )
 from agent.llm import ChatMessage, LLMProvider
@@ -86,13 +87,30 @@ def extract_diff_patch(text: str) -> str | None:
     return None
 
 
+def _find_disallowed_paths(paths: list[str], disallowed_paths: set[str]) -> list[str]:
+    bad: list[str] = []
+    for p in paths:
+        norm = p.lstrip("./")
+        if norm in disallowed_paths or norm.startswith(("tests/", "test/")):
+            bad.append(norm)
+    return bad
+
+
 def extract_candidate_patch(
     text: str,
     repo_dir: Path | str | None = None,
+    disallowed_paths: set[str] | None = None,
 ) -> tuple[str | None, str | None]:
     """Extract a unified diff patch from SEARCH/REPLACE edit blocks or diff blocks."""
     edits = parse_search_replace_blocks(text)
     if edits:
+        if disallowed_paths:
+            bad = _find_disallowed_paths([e.path for e in edits], disallowed_paths)
+            if bad:
+                return (
+                    None,
+                    f"Do not edit test file(s): {', '.join(bad)}. Edit ONLY source/implementation files.",
+                )
         if repo_dir is None:
             return None, "SEARCH/REPLACE edits require repo_dir to convert to unified diff."
         ok, converted_diff, conv_err = search_replace_to_unified_diff(Path(repo_dir), edits)
@@ -101,6 +119,16 @@ def extract_candidate_patch(
         return None, conv_err or "Failed to convert SEARCH/REPLACE edits."
 
     patch = extract_diff_patch(text)
+    if patch and disallowed_paths:
+        bad = _find_disallowed_paths(
+            [fp.new_path for fp in parse_unified_diff(patch) if fp.new_path],
+            disallowed_paths,
+        )
+        if bad:
+            return (
+                None,
+                f"Do not edit test file(s): {', '.join(bad)}. Edit ONLY source/implementation files.",
+            )
     return patch, None
 
 
@@ -150,6 +178,7 @@ def run_react_agent(
     telemetry = SessionTelemetry(session_id=f"react-task-{task.get('pr', 'unknown')}")
     turns_completed = 0
     final_patch_err: str | None = None
+    disallowed_paths = {str(p).lstrip("./") for p in task.get("test_files", []) if p} or None
 
     for turn_idx in range(1, max_turns + 1):
         turns_completed = turn_idx
@@ -183,7 +212,7 @@ def run_react_agent(
 
         # Check if model produced a candidate patch
         candidate_patch, patch_err = extract_candidate_patch(
-            response.content, repo_dir=inspector.repo_root
+            response.content, repo_dir=inspector.repo_root, disallowed_paths=disallowed_paths
         )
         if candidate_patch:
             return AgentRunResult(
@@ -228,7 +257,7 @@ def run_react_agent(
             )
             messages.append(ChatMessage(role="assistant", content=final_resp.content))
             final_patch, final_err = extract_candidate_patch(
-                final_resp.content, repo_dir=inspector.repo_root
+                final_resp.content, repo_dir=inspector.repo_root, disallowed_paths=disallowed_paths
             )
             if final_patch:
                 return AgentRunResult(
