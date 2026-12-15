@@ -5,6 +5,7 @@ for Python source code.
 """
 
 import ast
+import warnings
 from dataclasses import dataclass
 
 # Future feature hook: Support tree-sitter for multi-language AST chunking (JS/TS/Rust)
@@ -57,7 +58,9 @@ def chunk_fixed_window(
 def chunk_ast_python(path: str, content: str) -> list[CodeChunk]:
     """Partition Python code along syntactic boundaries (functions and classes)."""
     try:
-        tree = ast.parse(content)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(content)
     except (SyntaxError, ValueError, RecursionError):
         # Fallback to fixed-window if Python AST parsing fails
         return chunk_fixed_window(path, content)
