@@ -285,6 +285,8 @@ def create_llm_provider(
     api_key: str | None = None,
     timeout: int | None = None,
     max_retries: int | None = None,
+    stream: bool | None = None,
+    min_interval_s: float | None = None,
 ) -> LLMProvider:
     """Factory creating an LLMProvider from CLI/config provider name."""
     name = provider.strip().lower()
@@ -304,5 +306,7 @@ def create_llm_provider(
             base_url=base_url or "https://api.openai.com/v1",
             timeout=timeout if timeout is not None else 180,
             max_retries=max_retries if max_retries is not None else 2,
+            stream=stream,
+            min_interval_s=min_interval_s,
         )
     raise ValueError(f"Unsupported LLM provider '{provider}'. Expected mock, ollama, or openai.")
