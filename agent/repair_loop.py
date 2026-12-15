@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.eval_patch import EvalPatchResult, evaluate_patch
 from agent.llm import ChatMessage, LLMProvider
-from agent.react_loop import extract_candidate_patch
+from agent.react_loop import _format_repo_layout_note, extract_candidate_patch
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +174,8 @@ def run_repair_loop(
     repo_dir: Path | str = "data/marimo",
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
     initial_error: str | None = None,
+    source_prefix: str = "",
+    test_prefix: str = "",
 ) -> RepairResult:
     """Execute test-feedback repair loop up to max_retries.
 
@@ -215,8 +217,9 @@ def run_repair_loop(
 
     # Conversation history for multi-turn repair
     issue_desc = task.get("problem_statement", task.get("issue_body", "Fix the reported issue."))
+    repair_sys_prompt = REPAIR_SYSTEM_PROMPT + _format_repo_layout_note(source_prefix, test_prefix)
     messages: list[ChatMessage] = [
-        ChatMessage(role="system", content=REPAIR_SYSTEM_PROMPT),
+        ChatMessage(role="system", content=repair_sys_prompt),
         ChatMessage(
             role="user",
             content=f"Task Description:\n{issue_desc}\n\nCandidate Patch:\n```diff\n{current_patch}\n```",
