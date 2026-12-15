@@ -158,6 +158,8 @@ def evaluate_task_strategy(
                 inspector=inspector,
                 max_turns=6,
                 initial_context=initial_context,
+                source_prefix=config.paths.source_prefix if config else "",
+                test_prefix=config.paths.test_prefix if config else "",
             )
             if not react_res.patch:
                 return TaskEvalSummary(
@@ -184,12 +186,16 @@ def evaluate_task_strategy(
 
         elif strategy == "react_repair":
             inspector = RepoInspector(repo_root=Path(repo_dir))
+            src_prefix = config.paths.source_prefix if config else ""
+            tst_prefix = config.paths.test_prefix if config else ""
             react_res = run_react_agent(
                 task=task,
                 llm=llm,
                 inspector=inspector,
                 max_turns=6,
                 initial_context=initial_context,
+                source_prefix=src_prefix,
+                test_prefix=tst_prefix,
             )
 
             def _eval_with_config(t: dict[str, Any], p: str, repo_dir: Path | str = repo_dir) -> EvalPatchResult:
@@ -203,6 +209,8 @@ def evaluate_task_strategy(
                 repo_dir=repo_dir,
                 eval_fn=_eval_with_config,
                 initial_error=react_res.error,
+                source_prefix=src_prefix,
+                test_prefix=tst_prefix,
             )
             final_eval = repair_res.history[-1].result if repair_res.history else None
             return TaskEvalSummary(
