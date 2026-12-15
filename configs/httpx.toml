@@ -1,0 +1,21 @@
+# Configuration for encode/httpx repository
+[repository]
+owner = "encode"
+repo = "httpx"
+default_branch = "master"
+
+[paths]
+source_prefix = "httpx/"
+test_prefix = "tests/"
+data_dir = "data/httpx"
+
+[test_runner]
+command = "pytest"
+python_version = "3.12"
+default_groups = []
+optional_groups = []
+timeout = 120
+
+[filters]
+max_files = 5
+placeholders = []
