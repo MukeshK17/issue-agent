@@ -114,8 +114,12 @@ class OpenAICompatibleProvider:
         max_retries: int = 2,
         stream: bool | None = None,
         min_interval_s: float | None = None,
+        fallback_models: list[str] | None = None,
     ) -> None:
         self.model = model
+        self.fallback_models: list[str] = [
+            m for m in dict.fromkeys(fallback_models or []) if m and m != model
+        ]
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -194,68 +198,74 @@ class OpenAICompatibleProvider:
         if self.stream:
             payload["stream"] = True
 
+        candidate_models = [self.model, *self.fallback_models]
+        retryable_statuses = {429, 500, 502, 503, 504}
         last_exc: Exception | None = None
-        content = ""
-        usage: dict[str, Any] = {}
-        for attempt in range(self.max_retries + 1):
-            try:
-                self._pace_request()
-                post_kwargs: dict[str, Any] = {
-                    "json": payload,
-                    "headers": headers,
-                    "timeout": self.timeout,
-                }
-                if self.stream:
-                    post_kwargs["stream"] = True
-                resp = requests.post(
-                    f"{self.base_url}/chat/completions",
-                    **post_kwargs,
-                )
-                self._last_request_ts = time.monotonic()
-                if resp.status_code in {429, 500, 502, 503, 504} and attempt < self.max_retries:
-                    delay = float(min(30, 2 * (attempt + 1)))
-                    if resp.status_code == 429:
-                        retry_after = resp.headers.get("Retry-After")
-                        if retry_after is not None:
-                            try:
-                                delay = min(60.0, max(1.0, float(retry_after)))
-                            except ValueError:
-                                delay = float(min(60, 10 * (2**attempt)))
-                        else:
-                            delay = float(min(60, 10 * (2**attempt)))
-                    time.sleep(delay)
-                    continue
-                resp.raise_for_status()
-                if self.stream:
-                    content, usage = self._parse_sse_response(resp)
-                else:
-                    data = resp.json()
-                    choice = data["choices"][0]
-                    content = choice.get("message", {}).get("content") or ""
-                    usage = data.get("usage", {})
-                break
-            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
-                self._last_request_ts = time.monotonic()
-                last_exc = exc
-                if attempt < self.max_retries:
-                    time.sleep(2 * (attempt + 1))
-                    continue
-                raise
-        else:
-            assert last_exc is not None
-            raise last_exc
 
-        p_tokens = usage.get("prompt_tokens", 0)
-        c_tokens = usage.get("completion_tokens", 0)
-        cost = calculate_cost(self.model, p_tokens, c_tokens)
+        for model_idx, active_model in enumerate(candidate_models):
+            request_payload = {**payload, "model": active_model}
+            has_fallback = model_idx + 1 < len(candidate_models)
+            for attempt in range(self.max_retries + 1):
+                try:
+                    self._pace_request()
+                    post_kwargs: dict[str, Any] = {
+                        "json": request_payload,
+                        "headers": headers,
+                        "timeout": self.timeout,
+                    }
+                    if self.stream:
+                        post_kwargs["stream"] = True
+                    resp = requests.post(
+                        f"{self.base_url}/chat/completions",
+                        **post_kwargs,
+                    )
+                    self._last_request_ts = time.monotonic()
+                    if resp.status_code in retryable_statuses:
+                        if attempt < self.max_retries:
+                            delay = float(min(30, 2 * (attempt + 1)))
+                            if resp.status_code == 429:
+                                retry_after = resp.headers.get("Retry-After")
+                                if retry_after is not None:
+                                    try:
+                                        delay = min(60.0, max(1.0, float(retry_after)))
+                                    except ValueError:
+                                        delay = float(min(60, 10 * (2**attempt)))
+                                else:
+                                    delay = float(min(60, 10 * (2**attempt)))
+                            time.sleep(delay)
+                            continue
+                        if has_fallback:
+                            break
+                    resp.raise_for_status()
+                    if self.stream:
+                        content, usage = self._parse_sse_response(resp)
+                    else:
+                        data = resp.json()
+                        choice = data["choices"][0]
+                        content = choice.get("message", {}).get("content") or ""
+                        usage = data.get("usage", {})
+                    p_tokens = usage.get("prompt_tokens", 0)
+                    c_tokens = usage.get("completion_tokens", 0)
+                    cost = calculate_cost(active_model, p_tokens, c_tokens)
+                    return LLMResponse(
+                        content=content,
+                        prompt_tokens=p_tokens,
+                        completion_tokens=c_tokens,
+                        cost_usd=cost,
+                        model=active_model,
+                    )
+                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                    self._last_request_ts = time.monotonic()
+                    last_exc = exc
+                    if attempt < self.max_retries:
+                        time.sleep(2 * (attempt + 1))
+                        continue
+                    if has_fallback:
+                        break
+                    raise
 
-        return LLMResponse(
-            content=content,
-            prompt_tokens=p_tokens,
-            completion_tokens=c_tokens,
-            cost_usd=cost,
-            model=self.model,
-        )
+        assert last_exc is not None
+        raise last_exc
 
 
 class OllamaProvider(OpenAICompatibleProvider):
@@ -287,6 +297,7 @@ def create_llm_provider(
     max_retries: int | None = None,
     stream: bool | None = None,
     min_interval_s: float | None = None,
+    fallback_models: list[str] | None = None,
 ) -> LLMProvider:
     """Factory creating an LLMProvider from CLI/config provider name."""
     name = provider.strip().lower()
@@ -308,5 +319,6 @@ def create_llm_provider(
             max_retries=max_retries if max_retries is not None else 2,
             stream=stream,
             min_interval_s=min_interval_s,
+            fallback_models=fallback_models,
         )
     raise ValueError(f"Unsupported LLM provider '{provider}'. Expected mock, ollama, or openai.")
