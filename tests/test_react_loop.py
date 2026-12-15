@@ -233,3 +233,31 @@ def test_react_agent_rejects_test_file_edits_early(sample_sandbox: Path) -> None
     assert result.success is True
     assert result.turns == 2
     assert "+def parse_cell(cell_id: str | None):" in (result.patch or "")
+
+
+def test_react_agent_injects_repo_layout_prefixes(sample_sandbox: Path) -> None:
+    inspector = RepoInspector(sample_sandbox)
+    task = {"pr": 109, "issue_title": "Fix", "issue_body": "Details"}
+    edit = (
+        "```edit marimo/parser.py\n"
+        "<<<<<<< SEARCH\n"
+        "def parse_cell(cell_id: str):\n"
+        "=======\n"
+        "def parse_cell(cell_id: str | None):\n"
+        ">>>>>>> REPLACE\n"
+        "```"
+    )
+    llm = MockLLMProvider(responses=[edit])
+
+    result = run_react_agent(
+        task,
+        llm=llm,
+        inspector=inspector,
+        max_turns=2,
+        source_prefix="src/flask/",
+        test_prefix="tests/",
+    )
+    assert result.success is True
+    sys_msg = llm.history[0][0].content
+    assert "src/flask/" in sys_msg
+    assert "tests/" in sys_msg

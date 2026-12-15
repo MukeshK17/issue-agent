@@ -132,6 +132,17 @@ def extract_candidate_patch(
     return patch, None
 
 
+def _format_repo_layout_note(source_prefix: str, test_prefix: str) -> str:
+    if not source_prefix and not test_prefix:
+        return ""
+    parts: list[str] = []
+    if source_prefix:
+        parts.append(f"source files live under '{source_prefix}'")
+    if test_prefix:
+        parts.append(f"test files live under '{test_prefix}' (do NOT edit test files)")
+    return "\nRepository Layout: " + "; ".join(parts) + "."
+
+
 def run_react_agent(
     task: dict[str, Any],
     llm: LLMProvider,
@@ -140,6 +151,8 @@ def run_react_agent(
     context_budget: int = 32000,
     system_prompt: str | None = None,
     initial_context: str = "",
+    source_prefix: str = "",
+    test_prefix: str = "",
 ) -> AgentRunResult:
     """Execute autonomous ReAct loop to investigate and resolve a repository issue.
 
@@ -154,7 +167,9 @@ def run_react_agent(
     Returns:
         AgentRunResult with success indicator, patch, telemetry, and full transcript.
     """
-    sys_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
+    sys_prompt = (system_prompt or DEFAULT_SYSTEM_PROMPT) + _format_repo_layout_note(
+        source_prefix, test_prefix
+    )
     issue_title = task.get("issue_title", "Untitled Issue")
     issue_body = task.get("issue_body", "")
 
