@@ -223,6 +223,7 @@ def run_repair_loop(
         ),
     ]
 
+    disallowed_paths = {str(p).lstrip("./") for p in task.get("test_files", []) if p} or None
     last_response_text = current_patch
     for iteration in range(1, max_retries + 1):
         feedback = format_test_feedback(
@@ -237,7 +238,9 @@ def run_repair_loop(
         last_response_text = response.content
         messages.append(ChatMessage(role="assistant", content=response.content))
 
-        refined_diff, patch_err = extract_candidate_patch(response.content, repo_dir=repo_dir)
+        refined_diff, patch_err = extract_candidate_patch(
+            response.content, repo_dir=repo_dir, disallowed_paths=disallowed_paths
+        )
         if refined_diff is None or not refined_diff.strip():
             if patch_err:
                 logger.warning(f"Repair loop patch extraction error: {patch_err}")
