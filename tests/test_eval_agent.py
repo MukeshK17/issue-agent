@@ -351,3 +351,79 @@ def test_create_llm_provider_stream_and_pacing_override() -> None:
     assert isinstance(p, OpenAICompatibleProvider)
     assert p.stream is True
     assert p.min_interval_s == 1.5
+
+
+def test_openai_provider_fallback_model_on_503_and_429() -> None:
+    from unittest.mock import MagicMock
+
+    from agent.llm import ChatMessage, OpenAICompatibleProvider
+
+    err_503 = MagicMock()
+    err_503.status_code = 503
+
+    err_429 = MagicMock()
+    err_429.status_code = 429
+    err_429.headers = {"Retry-After": "1"}
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {
+        "choices": [{"message": {"content": "fallback ok"}}],
+        "usage": {"prompt_tokens": 8, "completion_tokens": 3},
+    }
+
+    p = OpenAICompatibleProvider(
+        model="primary-m",
+        api_key="k",
+        max_retries=1,
+        fallback_models=["backup-1", "backup-2"],
+    )
+    with (
+        patch("requests.post", side_effect=[err_503, err_503, err_429, err_429, ok_resp]) as mock_post,
+        patch("time.sleep"),
+    ):
+        out = p.complete([ChatMessage(role="user", content="hi")])
+
+    assert out.content == "fallback ok"
+    assert out.model == "backup-2"
+    sent_models = [c.kwargs["json"]["model"] for c in mock_post.call_args_list]
+    assert sent_models == ["primary-m", "primary-m", "backup-1", "backup-1", "backup-2"]
+
+
+def test_openai_provider_fallback_model_on_timeout() -> None:
+    from unittest.mock import MagicMock
+
+    import requests
+
+    from agent.llm import ChatMessage, OpenAICompatibleProvider
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.json.return_value = {
+        "choices": [{"message": {"content": "recovered"}}],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+    }
+
+    p = OpenAICompatibleProvider(
+        model="primary-m",
+        api_key="k",
+        max_retries=0,
+        fallback_models=["backup-1"],
+    )
+    with patch("requests.post", side_effect=[requests.exceptions.Timeout("read timed out"), ok_resp]):
+        out = p.complete([ChatMessage(role="user", content="hi")])
+
+    assert out.content == "recovered"
+    assert out.model == "backup-1"
+
+
+def test_create_llm_provider_fallback_models() -> None:
+    from agent.llm import OpenAICompatibleProvider, create_llm_provider
+
+    p = create_llm_provider(
+        "openai",
+        model="primary-m",
+        fallback_models=["primary-m", "backup-1", "backup-1", "backup-2"],
+    )
+    assert isinstance(p, OpenAICompatibleProvider)
+    assert p.fallback_models == ["backup-1", "backup-2"]
