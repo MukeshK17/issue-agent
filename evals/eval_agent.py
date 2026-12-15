@@ -435,6 +435,18 @@ def main() -> None:
         default=None,
         help="Optional per-request LLM retry count",
     )
+    parser.add_argument(
+        "--llm-stream",
+        action="store_true",
+        default=None,
+        help="Enable SSE streaming for OpenAI-compatible completions",
+    )
+    parser.add_argument(
+        "--llm-min-interval-s",
+        type=float,
+        default=None,
+        help="Minimum seconds between consecutive LLM API requests",
+    )
     parser.add_argument("--out", default="data/eval_agent_results.json", help="Output path")
     args = parser.parse_args()
 
@@ -444,6 +456,8 @@ def main() -> None:
         base_url=args.base_url,
         timeout=args.llm_timeout,
         max_retries=args.llm_max_retries,
+        stream=args.llm_stream,
+        min_interval_s=args.llm_min_interval_s,
     )
     cfg = load_config(args.config) if args.config else None
     report = run_benchmark(
