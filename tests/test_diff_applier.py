@@ -324,3 +324,118 @@ def test_search_replace_missing_file_suggests_repo_paths(tmp_path: Path) -> None
     assert err is not None
     assert "does not exist in repository" in err
     assert "pkg/ui/table.py" in err
+
+
+def test_parse_multiple_search_replace_blocks_in_single_fence(tmp_path: Path) -> None:
+    target = tmp_path / "app.py"
+    target.write_text("alpha = 1\nbeta = 2\ngamma = 3\n", encoding="utf-8")
+
+    edit = (
+        "```edit app.py\n"
+        "<<<<<<< SEARCH\n"
+        "alpha = 1\n"
+        "=======\n"
+        "alpha = 10\n"
+        ">>>>>>> REPLACE\n"
+        "<<<<<<< SEARCH\n"
+        "gamma = 3\n"
+        "=======\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is True
+    assert err is None
+    assert target.read_text(encoding="utf-8") == "alpha = 10\nbeta = 2\n"
+
+
+def test_parse_colon_fence_and_preceding_path_header(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    a = tmp_path / "pkg" / "a.py"
+    b = tmp_path / "pkg" / "b.py"
+    a.write_text("x = 1\n", encoding="utf-8")
+    b.write_text("y = 2\n", encoding="utf-8")
+
+    edit = (
+        "```python:pkg/a.py\n"
+        "<<<<<<< SEARCH\n"
+        "x = 1\n"
+        "=======\n"
+        "x = 11\n"
+        ">>>>>>> REPLACE\n"
+        "```\n\n"
+        "### pkg/b.py\n"
+        "```\n"
+        "<<<<<<< SEARCH\n"
+        "y = 2\n"
+        "=======\n"
+        "y = 22\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is True
+    assert err is None
+    assert a.read_text(encoding="utf-8") == "x = 11\n"
+    assert b.read_text(encoding="utf-8") == "y = 22\n"
+
+
+def test_search_replace_trims_outer_blank_lines_and_single_line_indent(tmp_path: Path) -> None:
+    target = tmp_path / "mod.py"
+    target.write_text("def f():\n    return compute_value(1, 2)\n", encoding="utf-8")
+
+    # Wrong indentation on a unique single-line >= 12 chars
+    edit_single = (
+        "```edit mod.py\n"
+        "<<<<<<< SEARCH\n"
+        "return compute_value(1, 2)\n"
+        "=======\n"
+        "    return compute_value(1, 3)\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit_single)
+    assert ok is True
+    assert err is None
+    assert "compute_value(1, 3)" in target.read_text(encoding="utf-8")
+
+    # Outer blank lines in both SEARCH and REPLACE when file has none around the span
+    edit_blanks = (
+        "```edit mod.py\n"
+        "<<<<<<< SEARCH\n"
+        "\n"
+        "def f():\n"
+        "    return compute_value(1, 3)\n"
+        "\n"
+        "=======\n"
+        "\n"
+        "def f():\n"
+        "    return compute_value(2, 4)\n"
+        "\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok2, err2 = apply_diff(tmp_path, edit_blanks)
+    assert ok2 is True
+    assert err2 is None
+    assert target.read_text(encoding="utf-8") == "def f():\n    return compute_value(2, 4)\n"
+
+
+def test_search_replace_identical_block_names_file(tmp_path: Path) -> None:
+    target = tmp_path / "noop.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+
+    edit = (
+        "```edit noop.py\n"
+        "<<<<<<< SEARCH\n"
+        "x = 1\n"
+        "=======\n"
+        "x = 1\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    ok, err = apply_diff(tmp_path, edit)
+    assert ok is False
+    assert err is not None
+    assert "noop.py" in err
+    assert "identical" in err
