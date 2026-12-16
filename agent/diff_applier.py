@@ -45,14 +45,20 @@ class SearchReplaceEdit:
     replace: str
 
 
-EDIT_FENCE_BLOCK = re.compile(
-    r"```(?:edit|patch|python|diff)?(?:\s+([^\n`]+))?\s*\n"
-    r"(?:([^\n`]+)\n)?<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE\s*\n```",
+FENCE_BLOCK_RE = re.compile(
+    r"```(?:edit|patch|python|diff)?(?:[: \t]+([^\n`]+))?[ \t]*\r?\n([\s\S]*?)```",
+    re.MULTILINE,
+)
+INNER_SEARCH_REPLACE_RE = re.compile(
+    r"<<<<<<< SEARCH[ \t]*\r?\n([\s\S]*?)=======[ \t]*\r?\n([\s\S]*?)>>>>>>> REPLACE",
     re.MULTILINE,
 )
 RAW_SEARCH_REPLACE_BLOCK = re.compile(
-    r"^([^\s`<>][^\n]*?)\s*\n<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE",
+    r"^([^\s`<>][^\n]*?)[ \t]*\r?\n<<<<<<< SEARCH[ \t]*\r?\n([\s\S]*?)=======[ \t]*\r?\n([\s\S]*?)>>>>>>> REPLACE",
     re.MULTILINE,
+)
+PRECEDING_PATH_RE = re.compile(
+    r"(?:^|\n)(?:#{1,6}\s*|File:\s*|\*\*)?`?([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)`?\*{0,2}:?[ \t]*\r?\n\s*$"
 )
 
 
@@ -149,18 +155,40 @@ def _clean_edit_path(raw_path: str) -> str:
     return cleaned
 
 
+def _normalize_block_body(raw_body: str) -> str:
+    return raw_body.removesuffix("\n")
+
+
 def parse_search_replace_blocks(text: str) -> list[SearchReplaceEdit]:
     """Parse one or more SEARCH/REPLACE edit blocks from model output."""
     edits: list[SearchReplaceEdit] = []
     consumed_spans: list[tuple[int, int]] = []
 
-    for match in EDIT_FENCE_BLOCK.finditer(text):
-        header_path, inner_path, search_text, replace_text = match.groups()
-        raw_path = header_path or inner_path or ""
+    for match in FENCE_BLOCK_RE.finditer(text):
+        header_path, body = match.groups()
+        inner_matches = list(INNER_SEARCH_REPLACE_RE.finditer(body))
+        if not inner_matches:
+            continue
+
+        raw_path = (header_path or "").strip()
+        if not raw_path:
+            prefix = body[: inner_matches[0].start()].strip()
+            if prefix and "\n" not in prefix and not prefix.startswith(("<<<<<<<", "=======", ">>>>>>>")):
+                raw_path = prefix
+        if not raw_path:
+            preceding = text[: match.start()]
+            if (pm := PRECEDING_PATH_RE.search(preceding)) is not None:
+                raw_path = pm.group(1)
+
         path = _clean_edit_path(raw_path)
-        if path:
+        if not path:
+            continue
+
+        for inner in inner_matches:
+            search_text = _normalize_block_body(inner.group(1))
+            replace_text = _normalize_block_body(inner.group(2))
             edits.append(SearchReplaceEdit(path=path, search=search_text, replace=replace_text))
-            consumed_spans.append(match.span())
+        consumed_spans.append(match.span())
 
     for match in RAW_SEARCH_REPLACE_BLOCK.finditer(text):
         start, end = match.span()
@@ -169,7 +197,13 @@ def parse_search_replace_blocks(text: str) -> list[SearchReplaceEdit]:
         raw_path, search_text, replace_text = match.groups()
         path = _clean_edit_path(raw_path)
         if path:
-            edits.append(SearchReplaceEdit(path=path, search=search_text, replace=replace_text))
+            edits.append(
+                SearchReplaceEdit(
+                    path=path,
+                    search=_normalize_block_body(search_text),
+                    replace=_normalize_block_body(replace_text),
+                )
+            )
 
     return edits
 
@@ -230,6 +264,13 @@ def search_replace_to_unified_diff(
                     f"Target file '{rel_path}' does not exist in repository.{hint}",
                 )
 
+            if search_lines == replace_lines:
+                return (
+                    False,
+                    None,
+                    f"SEARCH/REPLACE block #{edit_idx} for {rel_path} produced no changes (SEARCH and REPLACE are identical).",
+                )
+
             match_idx = _find_best_match_idx(
                 original=updated_lines,
                 pattern=search_lines,
@@ -239,17 +280,46 @@ def search_replace_to_unified_diff(
             )
             if match_idx is not None:
                 match_end = match_idx + len(search_lines)
-            elif allow_fuzzy and (
-                span := _find_unique_nonempty_span(updated_lines, search_lines)
-            ) is not None:
-                match_idx, match_end = span
             else:
-                hint = _closest_match_hint(updated_lines, search_lines)
-                return (
-                    False,
-                    None,
-                    f"SEARCH block #{edit_idx} did not match any lines in {rel_path}.{hint}",
-                )
+                trimmed_s = list(search_lines)
+                trimmed_r = list(replace_lines)
+                while trimmed_s and trimmed_r and not trimmed_s[0].strip() and not trimmed_r[0].strip():
+                    trimmed_s.pop(0)
+                    trimmed_r.pop(0)
+                while trimmed_s and trimmed_r and not trimmed_s[-1].strip() and not trimmed_r[-1].strip():
+                    trimmed_s.pop()
+                    trimmed_r.pop()
+
+                matched_trimmed = False
+                if trimmed_s and trimmed_s != search_lines:
+                    t_idx = _find_best_match_idx(
+                        original=updated_lines,
+                        pattern=trimmed_s,
+                        nominal_idx=0,
+                        allow_fuzzy=allow_fuzzy,
+                        fuzzy_window=fuzzy_window,
+                    )
+                    if t_idx is not None:
+                        match_idx = t_idx
+                        match_end = t_idx + len(trimmed_s)
+                        replace_lines = trimmed_r
+                        matched_trimmed = True
+
+                if not matched_trimmed:
+                    span_pattern = trimmed_s if trimmed_s else search_lines
+                    if allow_fuzzy and (
+                        span := _find_unique_nonempty_span(updated_lines, span_pattern)
+                    ) is not None:
+                        match_idx, match_end = span
+                        if trimmed_s:
+                            replace_lines = trimmed_r
+                    else:
+                        hint = _closest_match_hint(updated_lines, search_lines)
+                        return (
+                            False,
+                            None,
+                            f"SEARCH block #{edit_idx} did not match any lines in {rel_path}.{hint}",
+                        )
             updated_lines = (
                 updated_lines[:match_idx]
                 + replace_lines
@@ -269,7 +339,7 @@ def search_replace_to_unified_diff(
             diff_chunks.append("\n".join(udiff))
 
     if not diff_chunks:
-        return False, None, "SEARCH/REPLACE edits produced no changes."
+        return False, None, f"SEARCH/REPLACE edits produced no changes in {', '.join(grouped.keys())}."
 
     return True, "\n".join(diff_chunks) + "\n", None
 
@@ -405,7 +475,7 @@ def _find_best_match_idx(
         if ws_matches:
             return min(ws_matches, key=lambda idx: abs(idx - nominal_idx))
 
-        if len(pattern) >= 2:
+        if len(pattern) >= 2 or (len(pattern) == 1 and len(pattern[0].strip()) >= 12):
             strip_matches = [
                 idx
                 for idx in range(max(0, max_start + 1))
