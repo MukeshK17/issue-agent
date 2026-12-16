@@ -81,12 +81,17 @@ def _extract_error_file_context(
     """Attach a line-numbered excerpt of a referenced file when patch application fails."""
     if not error_text:
         return ""
-    path_match = re.search(r"([A-Za-z0-9_./-]+\.py)", error_text)
-    if not path_match:
-        return ""
-    rel_path = path_match.group(1)
-    file_path = Path(repo_dir) / rel_path
-    if not file_path.is_file():
+    rel_path: str | None = None
+    file_path: Path | None = None
+    repo_root = Path(repo_dir)
+    for m in re.finditer(r"([A-Za-z0-9_./-]+\.py)", error_text):
+        cand = m.group(1)
+        cand_path = repo_root / cand
+        if cand_path.is_file():
+            rel_path = cand
+            file_path = cand_path
+            break
+    if rel_path is None or file_path is None:
         return ""
     try:
         lines = file_path.read_text(encoding="utf-8").splitlines()
@@ -99,7 +104,7 @@ def _extract_error_file_context(
         start = 1
         end = len(lines)
     else:
-        line_match = re.search(r"at line (\d+)", error_text)
+        line_match = re.search(r"(?:at|near) line (\d+)", error_text)
         if line_match:
             center = max(1, int(line_match.group(1)))
             start = max(1, center - max_lines // 2)
@@ -245,19 +250,18 @@ def run_repair_loop(
             response.content, repo_dir=repo_dir, disallowed_paths=disallowed_paths
         )
         if refined_diff is None or not refined_diff.strip():
-            if patch_err:
-                logger.warning(f"Repair loop patch extraction error: {patch_err}")
-                eval_res = EvalPatchResult(applied=False, resolved=False, apply_error=patch_err)
-                history.append(
-                    RepairIteration(
-                        iteration=iteration,
-                        patch=current_patch,
-                        result=eval_res,
-                        feedback_prompt=feedback,
-                    )
+            err_msg = patch_err or "No SEARCH/REPLACE edit block was found in your response."
+            logger.warning(f"Repair loop patch extraction error: {err_msg}")
+            eval_res = EvalPatchResult(applied=False, resolved=False, apply_error=err_msg)
+            history.append(
+                RepairIteration(
+                    iteration=iteration,
+                    patch=current_patch,
+                    result=eval_res,
+                    feedback_prompt=feedback,
                 )
-                continue
-            refined_diff = current_patch  # Fallback if no valid diff was produced
+            )
+            continue
 
         current_patch = refined_diff
         eval_res = eval_fn(task, current_patch, repo_dir=repo_dir)

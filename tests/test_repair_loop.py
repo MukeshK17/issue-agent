@@ -169,3 +169,53 @@ def test_format_test_feedback_includes_pytest_tracebacks() -> None:
     assert "Pytest Failure Tracebacks:" in feedback
     assert "--- tests.test_router::test_ctx ---" in feedback
     assert "_load_initial_state called twice" in feedback
+
+
+def test_format_test_feedback_centers_on_near_line_and_suggested_file(tmp_path: Path) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    target = pkg / "big.py"
+    lines = [f"line_{i} = {i}" for i in range(1, 301)]
+    lines[249] = "def target_fn(): pass"
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    res_near = EvalPatchResult(
+        applied=False,
+        resolved=False,
+        apply_error="SEARCH block #1 did not match any lines in pkg/big.py. (closest match near line 250)",
+    )
+    fb_near = format_test_feedback(res_near, repo_dir=tmp_path)
+    assert "def target_fn(): pass" in fb_near
+    assert "pkg/big.py#L170-L300" in fb_near
+
+    res_suggest = EvalPatchResult(
+        applied=False,
+        resolved=False,
+        apply_error="Target file 'big.py' does not exist in repository. Did you mean: pkg/big.py?",
+    )
+    fb_suggest = format_test_feedback(res_suggest, repo_dir=tmp_path)
+    assert "Actual File Excerpt (pkg/big.py#" in fb_suggest
+
+
+def test_repair_loop_records_missing_block_error_instead_of_re_evaluating() -> None:
+    from agent.llm import MockLLMProvider
+    from agent.repair_loop import run_repair_loop
+
+    eval_calls = 0
+
+    def fake_eval(task: dict[str, object], patch: str, repo_dir: object = None) -> EvalPatchResult:
+        nonlocal eval_calls
+        eval_calls += 1
+        return EvalPatchResult(applied=False, resolved=False, apply_error="bad patch")
+
+    llm = MockLLMProvider(default_response="I think you should check foo.py.")
+    res = run_repair_loop(
+        task={"pr_id": 1, "problem_statement": "Fix"},
+        initial_patch="--- a/foo.py\n+++ b/foo.py\n",
+        llm=llm,
+        max_retries=1,
+        eval_fn=fake_eval,
+    )
+    assert not res.resolved
+    assert eval_calls == 1
+    assert res.history[-1].result.apply_error == "No SEARCH/REPLACE edit block was found in your response."
