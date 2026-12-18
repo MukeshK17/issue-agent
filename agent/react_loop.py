@@ -182,7 +182,7 @@ def run_react_agent(
         f"### ISSUE: {issue_title}\n\n"
         f"### DESCRIPTION:\n{issue_body}\n\n"
         f"{context_section}"
-        "Please investigate the codebase using your inspection tools and generate a unified diff patch to resolve the issue."
+        "Please investigate the codebase using your inspection tools and generate SEARCH/REPLACE edit block(s) to resolve the issue."
     )
 
     messages: list[ChatMessage] = [
@@ -284,6 +284,40 @@ def run_react_agent(
                 )
             if final_err:
                 final_patch_err = final_err
+                messages.append(
+                    ChatMessage(
+                        role="user",
+                        content=(
+                            f"[Patch Error]: {final_err}\n"
+                            "Fix the path or SEARCH block using exact lines from the context already observed "
+                            "and output ONLY the corrected SEARCH/REPLACE edit block(s)."
+                        ),
+                    )
+                )
+                t_retry = time.perf_counter()
+                retry_resp = llm.complete(messages)
+                telemetry.record_turn(
+                    model=retry_resp.model,
+                    prompt_tokens=retry_resp.prompt_tokens,
+                    completion_tokens=retry_resp.completion_tokens,
+                    latency_ms=(time.perf_counter() - t_retry) * 1000.0,
+                )
+                messages.append(ChatMessage(role="assistant", content=retry_resp.content))
+                retry_patch, retry_err = extract_candidate_patch(
+                    retry_resp.content,
+                    repo_dir=inspector.repo_root,
+                    disallowed_paths=disallowed_paths,
+                )
+                if retry_patch:
+                    return AgentRunResult(
+                        success=True,
+                        patch=retry_patch,
+                        turns=turns_completed,
+                        telemetry=telemetry,
+                        conversation=messages,
+                    )
+                if retry_err:
+                    final_patch_err = retry_err
             break
 
         # Parse and execute tool calls
