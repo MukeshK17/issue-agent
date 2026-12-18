@@ -136,10 +136,9 @@ def evaluate_task_strategy(
                 eval_fn=_eval_with_config,
                 initial_error=zero_res.error,
             )
-            total_prompt = zero_res.prompt_tokens
-            total_completion = zero_res.completion_tokens
-            total_cost = zero_res.cost_usd
-            # Aggregate token usage across repair iterations
+            total_prompt = zero_res.prompt_tokens + repair_res.prompt_tokens
+            total_completion = zero_res.completion_tokens + repair_res.completion_tokens
+            total_cost = zero_res.cost_usd + repair_res.cost_usd
             final_eval = repair_res.history[-1].result if repair_res.history else None
             return TaskEvalSummary(
                 task_id=task_id,
@@ -220,9 +219,9 @@ def evaluate_task_strategy(
                 strategy=strategy,
                 resolved=repair_res.resolved,
                 applied=final_eval.applied if final_eval else False,
-                prompt_tokens=react_res.telemetry.total_prompt_tokens,
-                completion_tokens=react_res.telemetry.total_completion_tokens,
-                cost_usd=react_res.telemetry.total_cost_usd,
+                prompt_tokens=react_res.telemetry.total_prompt_tokens + repair_res.prompt_tokens,
+                completion_tokens=react_res.telemetry.total_completion_tokens + repair_res.completion_tokens,
+                cost_usd=react_res.telemetry.total_cost_usd + repair_res.cost_usd,
                 error=final_eval.apply_error or final_eval.test_error if final_eval else None,
             )
 

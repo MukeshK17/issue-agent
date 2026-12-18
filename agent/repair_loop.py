@@ -51,6 +51,9 @@ class RepairResult:
     final_patch: str
     total_iterations: int
     history: list[RepairIteration] = field(default_factory=list)
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cost_usd: float = 0.0
 
 
 def _find_anchor_line(lines: list[str], anchor_text: str | None) -> int | None:
@@ -233,6 +236,9 @@ def run_repair_loop(
 
     disallowed_paths = {str(p).lstrip("./") for p in task.get("test_files", []) if p} or None
     last_response_text = current_patch
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    total_cost_usd = 0.0
     for iteration in range(1, max_retries + 1):
         feedback = format_test_feedback(
             history[-1].result,
@@ -243,6 +249,9 @@ def run_repair_loop(
 
         logger.info(f"Repair loop iteration {iteration}/{max_retries}")
         response = llm.complete(messages=messages, temperature=0.1)
+        total_prompt_tokens += response.prompt_tokens
+        total_completion_tokens += response.completion_tokens
+        total_cost_usd += response.cost_usd
         last_response_text = response.content
         messages.append(ChatMessage(role="assistant", content=response.content))
 
@@ -281,6 +290,9 @@ def run_repair_loop(
                 final_patch=current_patch,
                 total_iterations=iteration,
                 history=history,
+                prompt_tokens=total_prompt_tokens,
+                completion_tokens=total_completion_tokens,
+                cost_usd=total_cost_usd,
             )
 
     return RepairResult(
@@ -288,4 +300,7 @@ def run_repair_loop(
         final_patch=current_patch,
         total_iterations=max_retries,
         history=history,
+        prompt_tokens=total_prompt_tokens,
+        completion_tokens=total_completion_tokens,
+        cost_usd=total_cost_usd,
     )

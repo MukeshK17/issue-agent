@@ -485,3 +485,69 @@ def test_run_benchmark_use_worktree_creates_and_cleans_up(tmp_path: Path) -> Non
     assert git_calls[0][1] == repo
     assert git_calls[-1][0] == ("worktree", "remove", "--force", str(wt_path))
     assert git_calls[-1][1] == repo
+
+
+def test_openai_provider_streaming_includes_usage_and_400_fallback() -> None:
+    from agent.llm import ChatMessage, OpenAICompatibleProvider
+
+    bad_400 = MagicMock()
+    bad_400.status_code = 400
+
+    sse_resp = MagicMock()
+    sse_resp.status_code = 200
+    sse_resp.iter_lines.return_value = [
+        'data: {"choices": [{"delta": {"content": "ok"}}]}',
+        'data: {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 5}}',
+        "data: [DONE]",
+    ]
+
+    p = OpenAICompatibleProvider(model="m", api_key="k", stream=True, max_retries=0)
+    with patch("requests.post", side_effect=[bad_400, sse_resp]) as mock_post:
+        out = p.complete([ChatMessage(role="user", content="hi")])
+
+    assert out.content == "ok"
+    assert out.prompt_tokens == 12
+    assert out.completion_tokens == 5
+    first_json = mock_post.call_args_list[0].kwargs["json"]
+    second_json = mock_post.call_args_list[1].kwargs["json"]
+    assert first_json["stream_options"] == {"include_usage": True}
+    assert "stream_options" not in second_json
+
+
+def test_react_repair_aggregates_repair_loop_tokens(tmp_path: Path) -> None:
+    (tmp_path / "foo.py").write_text("x = 1\n", encoding="utf-8")
+    turn_responses = [
+        LLMResponse(
+            content="```edit foo.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 2\n>>>>>>> REPLACE\n```",
+            prompt_tokens=100,
+            completion_tokens=20,
+            cost_usd=0.01,
+            model="mock",
+        ),
+        LLMResponse(
+            content="```edit foo.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 3\n>>>>>>> REPLACE\n```",
+            prompt_tokens=250,
+            completion_tokens=40,
+            cost_usd=0.02,
+            model="mock",
+        ),
+    ]
+    llm = MagicMock()
+    llm.complete.side_effect = turn_responses
+    eval_mock = MagicMock(
+        side_effect=[
+            EvalPatchResult(applied=True, resolved=False, test_results={"t": "fail"}),
+            EvalPatchResult(applied=True, resolved=True, test_results={"t": "pass"}),
+        ]
+    )
+    summary = evaluate_task_strategy(
+        task={"pr_id": 77, "issue_title": "Fix", "issue_body": "Details"},
+        strategy="react_repair",
+        llm=llm,
+        repo_dir=tmp_path,
+        eval_fn=eval_mock,
+    )
+    assert summary.resolved is True
+    assert summary.prompt_tokens == 350
+    assert summary.completion_tokens == 60
+    assert summary.cost_usd == pytest.approx(0.02)
