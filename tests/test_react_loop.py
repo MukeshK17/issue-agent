@@ -261,3 +261,23 @@ def test_react_agent_injects_repo_layout_prefixes(sample_sandbox: Path) -> None:
     sys_msg = llm.history[0][0].content
     assert "src/flask/" in sys_msg
     assert "tests/" in sys_msg
+    user_msg = llm.history[0][1].content
+    assert "SEARCH/REPLACE" in user_msg
+
+
+def test_react_agent_retries_once_on_forced_final_turn_patch_error(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    inspector = RepoInspector(repo_root=tmp_path)
+    task = {"pr": 202, "issue_title": "Fix x", "issue_body": "Change x to 2"}
+
+    tool_call = '{"tool": "read_file", "args": {"path": "app.py"}}'
+    bad_final = "```edit wrong.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 2\n>>>>>>> REPLACE\n```"
+    good_retry = "```edit app.py\n<<<<<<< SEARCH\nx = 1\n=======\nx = 2\n>>>>>>> REPLACE\n```"
+    llm = MockLLMProvider(responses=[tool_call, bad_final, good_retry])
+
+    result = run_react_agent(task, llm=llm, inspector=inspector, max_turns=1)
+    assert result.success is True
+    assert result.patch is not None
+    assert "x = 2" in result.patch
+    assert len(llm.history) == 3
+    assert "[Patch Error]:" in llm.history[2][-1].content

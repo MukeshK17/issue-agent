@@ -80,6 +80,7 @@ def evaluate_task_strategy(
     eval_fn: Callable[..., EvalPatchResult] = evaluate_patch,
     initial_context: str = "",
     config: RepoConfig | None = None,
+    max_turns: int = 10,
 ) -> TaskEvalSummary:
     """Evaluate a single task using the designated agent strategy."""
     task_id = str(task.get("pr_id") or task.get("pr_number") or task.get("pr") or task.get("id") or "unknown")
@@ -157,7 +158,7 @@ def evaluate_task_strategy(
                 task=task,
                 llm=llm,
                 inspector=inspector,
-                max_turns=6,
+                max_turns=max_turns,
                 initial_context=initial_context,
                 source_prefix=config.paths.source_prefix if config else "",
                 test_prefix=config.paths.test_prefix if config else "",
@@ -193,7 +194,7 @@ def evaluate_task_strategy(
                 task=task,
                 llm=llm,
                 inspector=inspector,
-                max_turns=6,
+                max_turns=max_turns,
                 initial_context=initial_context,
                 source_prefix=src_prefix,
                 test_prefix=tst_prefix,
@@ -318,6 +319,7 @@ def run_benchmark(
     resume: bool = False,
     retry_errors: bool = False,
     use_worktree: bool = False,
+    max_turns: int = 10,
 ) -> BenchmarkReport:
     """Run agent evaluation benchmark across dev tasks and save results."""
     path = Path(tasks_path)
@@ -394,6 +396,7 @@ def run_benchmark(
                 eval_fn=eval_fn,
                 initial_context=initial_context,
                 config=config,
+                max_turns=max_turns,
             )
             if prev is not None and _is_transient_error(summary):
                 continue
@@ -482,6 +485,12 @@ def main() -> None:
         help="Fallback model(s) to try if primary model fails with transient errors",
     )
     parser.add_argument(
+        "--max-turns",
+        type=int,
+        default=10,
+        help="Maximum ReAct turns for react/react_repair strategies",
+    )
+    parser.add_argument(
         "--worktree",
         action="store_true",
         help="Run evaluation inside an isolated temporary git worktree",
@@ -512,6 +521,7 @@ def main() -> None:
         resume=args.resume,
         retry_errors=args.retry_errors,
         use_worktree=args.worktree,
+        max_turns=args.max_turns,
     )
     print(f"Benchmark completed: {report.resolved_tasks}/{report.total_tasks} resolved ({report.resolve_rate:.1%})")
 
