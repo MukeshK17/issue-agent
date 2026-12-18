@@ -219,3 +219,28 @@ def test_repair_loop_records_missing_block_error_instead_of_re_evaluating() -> N
     assert not res.resolved
     assert eval_calls == 1
     assert res.history[-1].result.apply_error == "No SEARCH/REPLACE edit block was found in your response."
+
+
+def test_format_test_feedback_attaches_traceback_source_excerpts(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "tests").mkdir()
+    src_file = tmp_path / "pkg" / "core.py"
+    src_lines = [f"v_{i} = {i}" for i in range(1, 151)]
+    src_lines[99] = "def compute(): return 0"
+    src_file.write_text("\n".join(src_lines) + "\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_core.py").write_text("def test_compute(): assert False\n", encoding="utf-8")
+
+    res = EvalPatchResult(
+        applied=True,
+        resolved=False,
+        failure_details={
+            "tests/test_core.py::test_compute": (
+                "tests/test_core.py:1: in test_compute\n"
+                "pkg/core.py:100: AssertionError\n"
+            )
+        },
+    )
+    feedback = format_test_feedback(res, repo_dir=tmp_path)
+    assert "Actual File Excerpt (pkg/core.py#" in feedback
+    assert "def compute(): return 0" in feedback
+    assert "Actual File Excerpt (tests/test_core.py" not in feedback

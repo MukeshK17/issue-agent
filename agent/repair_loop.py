@@ -120,6 +120,72 @@ def _extract_error_file_context(
     )
 
 
+def _format_numbered_excerpt(rel_path: str, lines: list[str], center_line: int, max_lines: int) -> str:
+    start = max(1, center_line - max_lines // 2)
+    end = min(len(lines), start + max_lines - 1)
+    numbered = "\n".join(f"{idx:>4} | {lines[idx - 1]}" for idx in range(start, end + 1))
+    return (
+        f"\nActual File Excerpt ({rel_path}#L{start}-L{end} of {len(lines)} lines):\n"
+        f"```python\n{numbered}\n```\n"
+    )
+
+
+def _extract_traceback_file_contexts(
+    failure_details: dict[str, str],
+    repo_dir: Path | str,
+    max_files: int = 2,
+    max_lines: int = 80,
+) -> list[str]:
+    """Extract line-numbered source excerpts referenced in pytest failure tracebacks."""
+    repo_root = Path(repo_dir).resolve()
+    seen_files: set[str] = set()
+    excerpts: list[str] = []
+
+    patterns = (
+        re.compile(r'File "([^"]+\.py)", line (\d+)'),
+        re.compile(r"([A-Za-z0-9_./-]+\.py):(\d+):"),
+    )
+
+    for detail in list(failure_details.values())[:5]:
+        for pat in patterns:
+            for m in pat.finditer(detail):
+                raw_path, line_str = m.group(1), m.group(2)
+                cand = Path(raw_path)
+                if cand.is_absolute():
+                    try:
+                        rel_path = str(cand.resolve().relative_to(repo_root)).replace("\\", "/")
+                    except ValueError:
+                        continue
+                else:
+                    rel_path = raw_path.lstrip("./").replace("\\", "/")
+
+                if (
+                    rel_path in seen_files
+                    or rel_path.startswith(("tests/", "test/"))
+                    or Path(rel_path).name.startswith("test_")
+                ):
+                    continue
+
+                file_path = repo_root / rel_path
+                if not file_path.is_file():
+                    continue
+                try:
+                    lines = file_path.read_text(encoding="utf-8").splitlines()
+                except OSError:
+                    continue
+                if not lines:
+                    continue
+
+                seen_files.add(rel_path)
+                excerpts.append(
+                    _format_numbered_excerpt(rel_path, lines, max(1, int(line_str)), max_lines)
+                )
+                if len(excerpts) >= max_files:
+                    return excerpts
+
+    return excerpts
+
+
 def format_test_feedback(
     result: EvalPatchResult,
     repo_dir: Path | str | None = None,
@@ -158,6 +224,8 @@ def format_test_feedback(
         parts.append("\nPytest Failure Tracebacks:")
         for test_id, detail in list(result.failure_details.items())[:5]:
             parts.append(f"--- {test_id} ---\n{detail}")
+        if repo_dir is not None:
+            parts.extend(_extract_traceback_file_contexts(result.failure_details, repo_dir=repo_dir))
 
     if result.pass_to_pass_regressions:
         parts.append("Regressions on Existing Tests (Must Not Break):")
