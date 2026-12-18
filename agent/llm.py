@@ -197,6 +197,7 @@ class OpenAICompatibleProvider:
         }
         if self.stream:
             payload["stream"] = True
+            payload.setdefault("stream_options", {"include_usage": True})
 
         candidate_models = [self.model, *self.fallback_models]
         retryable_statuses = {429, 500, 502, 503, 504}
@@ -219,6 +220,20 @@ class OpenAICompatibleProvider:
                         f"{self.base_url}/chat/completions",
                         **post_kwargs,
                     )
+                    if (
+                        resp.status_code == 400
+                        and self.stream
+                        and "stream_options" in request_payload
+                        and "stream_options" not in kwargs
+                    ):
+                        request_payload = {
+                            k: v for k, v in request_payload.items() if k != "stream_options"
+                        }
+                        post_kwargs["json"] = request_payload
+                        resp = requests.post(
+                            f"{self.base_url}/chat/completions",
+                            **post_kwargs,
+                        )
                     self._last_request_ts = time.monotonic()
                     if resp.status_code in retryable_statuses:
                         if attempt < self.max_retries:
