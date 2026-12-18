@@ -281,3 +281,24 @@ def test_react_agent_retries_once_on_forced_final_turn_patch_error(tmp_path: Pat
     assert "x = 2" in result.patch
     assert len(llm.history) == 3
     assert "[Patch Error]:" in llm.history[2][-1].content
+
+
+def test_extract_candidate_patch_rejects_indentation_error_early(tmp_path: Path) -> None:
+    from agent.react_loop import extract_candidate_patch
+
+    (tmp_path / "console.py").write_text("def run():\n    if True:\n        pass\n", encoding="utf-8")
+    bad_edit = (
+        "```edit console.py\n"
+        "<<<<<<< SEARCH\n"
+        "    if True:\n"
+        "        pass\n"
+        "=======\n"
+        "    if True:\n"
+        "    pass\n"
+        ">>>>>>> REPLACE\n"
+        "```\n"
+    )
+    patch, err = extract_candidate_patch(bad_edit, repo_dir=tmp_path)
+    assert patch is None
+    assert err is not None
+    assert "IndentationError" in err
