@@ -14,12 +14,14 @@ from typing import Any
 
 from agent.context_budget import estimate_tokens, truncate_text
 from agent.diff_applier import (
+    apply_hunks_to_lines,
     parse_search_replace_blocks,
     parse_unified_diff,
     search_replace_to_unified_diff,
 )
 from agent.llm import ChatMessage, LLMProvider
 from agent.parser import execute_tool_call, parse_tool_calls
+from agent.syntax_guard import check_source_syntax
 from agent.telemetry import SessionTelemetry
 from agent.tools import RepoInspector
 
@@ -96,6 +98,29 @@ def _find_disallowed_paths(paths: list[str], disallowed_paths: set[str]) -> list
     return bad
 
 
+def _validate_patch_syntax_in_memory(patch: str, repo_dir: Path) -> str | None:
+    """Return a syntax diagnostic if applying patch to Python files in repo_dir fails AST parsing."""
+    for fp in parse_unified_diff(patch):
+        rel_path = fp.new_path
+        if not rel_path or rel_path == "/dev/null" or not rel_path.endswith(".py"):
+            continue
+        target = repo_dir / rel_path
+        if target.is_file():
+            try:
+                orig_lines = target.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+        else:
+            orig_lines = []
+        ok, new_lines, _ = apply_hunks_to_lines(orig_lines, fp.hunks)
+        if not ok:
+            continue
+        syntax_ok, diag = check_source_syntax("\n".join(new_lines) + "\n", filename=rel_path)
+        if not syntax_ok:
+            return diag
+    return None
+
+
 def extract_candidate_patch(
     text: str,
     repo_dir: Path | str | None = None,
@@ -115,6 +140,9 @@ def extract_candidate_patch(
             return None, "SEARCH/REPLACE edits require repo_dir to convert to unified diff."
         ok, converted_diff, conv_err = search_replace_to_unified_diff(Path(repo_dir), edits)
         if ok and converted_diff:
+            syntax_err = _validate_patch_syntax_in_memory(converted_diff, Path(repo_dir))
+            if syntax_err:
+                return None, syntax_err
             return converted_diff, None
         return None, conv_err or "Failed to convert SEARCH/REPLACE edits."
 
@@ -129,6 +157,10 @@ def extract_candidate_patch(
                 None,
                 f"Do not edit test file(s): {', '.join(bad)}. Edit ONLY source/implementation files.",
             )
+    if patch and repo_dir is not None:
+        syntax_err = _validate_patch_syntax_in_memory(patch, Path(repo_dir))
+        if syntax_err:
+            return None, syntax_err
     return patch, None
 
 
